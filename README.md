@@ -1,5 +1,7 @@
 # schemafix-rs
 
+> **Stack note:** Focused Rust library/CLI for JSON Schema validation and repair; for syntax-only broken JSON repair, see [jsonrepair-rs](https://github.com/majiayu000/jsonrepair-rs).
+
 把 LLM 的原始结构化输出按 JSON Schema **修复 → 纠正 → 校验**，返回可直接使用的值，或一段能回喂给模型重试的错误提示。
 
 ```
