@@ -5,6 +5,8 @@ use std::fmt;
 use serde_json::Value;
 
 /// An RFC 6901 JSON Pointer into the instance (`""` is the root).
+/// Display quotes pointers containing ASCII control bytes below 0x20 as JSON.
+/// Use [`Self::as_str`] for the raw pointer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct JsonPointer(String);
 
@@ -36,6 +38,11 @@ impl fmt::Display for JsonPointer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.0.is_empty() {
             f.write_str("(root)")
+        } else if self.0.bytes().any(|byte| byte < 0x20) {
+            // Keep the human-readable pointer on one line. as_str() remains
+            // the raw RFC 6901 pointer for lookups and programmatic callers.
+            let quoted = serde_json::to_string(&self.0).map_err(|_| fmt::Error)?;
+            f.write_str(&quoted)
         } else {
             f.write_str(&self.0)
         }
