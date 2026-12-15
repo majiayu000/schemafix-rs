@@ -53,14 +53,23 @@ fn text_fix(kind: FixKind, before: &str, after: &str) -> Fix {
 /// `None` when there is nothing to cut away.
 fn embedded_json(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
-    let bracket = trimmed.find(['{', '[']);
+    // A leading comment can contain sample JSON. Ignore consecutive
+    // prefix comments before choosing the first *actual* document.
+    let mut content = trimmed;
+    while let Some(end) = comment_end(content, 0) {
+        content = content[end..].trim_start();
+    }
+    if content != trimmed && serde_json::from_str::<Value>(content).is_ok() {
+        return Some(content);
+    }
+    let bracket = content.find(['{', '[']);
     // A fence only counts when it opens before any JSON bracket, so a fence
     // inside a string value is not mistaken for a wrapper.
-    let span = match trimmed.find(FENCE) {
+    let span = match content.find(FENCE) {
         Some(open) if bracket.is_none_or(|b| open < b) => {
-            fence_body(&trimmed[open + FENCE.len()..])
+            fence_body(&content[open + FENCE.len()..])
         }
-        _ => bracket_span(trimmed, bracket?),
+        _ => bracket_span(content, bracket?),
     };
     let span = span.trim();
     (!span.is_empty() && span != trimmed).then_some(span)
