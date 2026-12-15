@@ -12,6 +12,14 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
     if let Ok(value) = serde_json::from_str(raw) {
         return Ok(value);
     }
+    // A leading UTF-8 signature may wrap an otherwise valid JSON scalar.
+    // Parse the whole document before treating brackets in its text as prose.
+    if let Some(document) = raw.strip_prefix('\u{feff}')
+        && let Ok(value) = serde_json::from_str(document)
+    {
+        fixes.push(text_fix(FixKind::ExtractJson, raw, document));
+        return Ok(value);
+    }
     let text = match embedded_json(raw) {
         Some(span) => {
             fixes.push(text_fix(FixKind::ExtractJson, raw, span));
