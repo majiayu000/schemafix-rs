@@ -43,7 +43,10 @@ fn run() -> Result<u8, String> {
     };
     let schema_text = std::fs::read_to_string(&args.schema_path)
         .map_err(|err| format!("cannot read schema {}: {err}", args.schema_path))?;
-    let schema: Value = serde_json::from_str(&schema_text)
+    // Some editors write a UTF-8 signature at the start of the schema file.
+    // Do not remove U+FEFF from any string values or property names.
+    let schema_doc = schema_text.strip_prefix('\u{feff}').unwrap_or(&schema_text);
+    let schema: Value = serde_json::from_str(schema_doc)
         .map_err(|err| format!("schema {} is not JSON: {err}", args.schema_path))?;
     let fixer = Fixer::with_options(&schema, args.opts).map_err(|err| err.to_string())?;
 
