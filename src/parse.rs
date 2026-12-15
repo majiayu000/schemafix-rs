@@ -75,11 +75,15 @@ fn fence_body(after_open: &str) -> &str {
 }
 
 /// From `start` up to the bracket that closes it, skipping brackets inside
-/// double-quoted strings; the whole rest when it never closes.
+/// double-quoted strings and comments; the whole rest when it never closes.
 fn bracket_span(text: &str, start: usize) -> &str {
     let rest = &text[start..];
     let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    let mut skip_to = 0;
     for (index, byte) in rest.bytes().enumerate() {
+        if index < skip_to {
+            continue;
+        }
         if in_string {
             match byte {
                 _ if escaped => escaped = false,
@@ -87,6 +91,12 @@ fn bracket_span(text: &str, start: usize) -> &str {
                 b'"' => in_string = false,
                 _ => {}
             }
+            continue;
+        }
+        if matches!(byte, b'/' | b'#')
+            && let Some(end) = comment_end(rest, index)
+        {
+            skip_to = end;
             continue;
         }
         match byte {
@@ -102,6 +112,25 @@ fn bracket_span(text: &str, start: usize) -> &str {
         }
     }
     rest
+}
+
+/// Skip standalone comments that the syntax repairer will strip. In
+/// particular, the slashes in an unquoted URL are not a comment.
+fn comment_end(text: &str, index: usize) -> Option<usize> {
+    if index > 0 {
+        let prev = text.as_bytes()[index - 1];
+        if !prev.is_ascii_whitespace() && !matches!(prev, b'{' | b'[' | b',' | b'"' | b'}' | b']') {
+            return None;
+        }
+    }
+    let tail = &text[index..];
+    if let Some(body) = tail.strip_prefix("/*") {
+        Some(body.find("*/").map_or(text.len(), |n| index + n + 4))
+    } else if tail.starts_with("//") || tail.starts_with('#') {
+        Some(tail.find('\n').map_or(text.len(), |n| index + n))
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
