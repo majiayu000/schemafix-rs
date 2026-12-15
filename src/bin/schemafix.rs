@@ -2,7 +2,9 @@
 //!
 //! Exit codes: 0 valid as-is, 1 fixed, 2 still invalid, 3 input/schema/usage error.
 
+use std::ffi::OsString;
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use schemafix::{FixOptions, Fixer, Outcome};
@@ -22,7 +24,7 @@ const EXIT_INVALID: u8 = 2;
 const EXIT_ERROR: u8 = 3;
 
 struct Args {
-    schema_path: String,
+    schema_path: PathBuf,
     opts: FixOptions,
 }
 
@@ -37,17 +39,17 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<u8, String> {
-    let Some(args) = parse_args(std::env::args().skip(1))? else {
+    let Some(args) = parse_args(std::env::args_os().skip(1))? else {
         println!("{USAGE}");
         return Ok(EXIT_VALID);
     };
     let schema_text = std::fs::read_to_string(&args.schema_path)
-        .map_err(|err| format!("cannot read schema {}: {err}", args.schema_path))?;
+        .map_err(|err| format!("cannot read schema {}: {err}", args.schema_path.display()))?;
     // Some editors write a UTF-8 signature at the start of the schema file.
     // Do not remove U+FEFF from any string values or property names.
     let schema_doc = schema_text.strip_prefix('\u{feff}').unwrap_or(&schema_text);
     let schema: Value = serde_json::from_str(schema_doc)
-        .map_err(|err| format!("schema {} is not JSON: {err}", args.schema_path))?;
+        .map_err(|err| format!("schema {} is not JSON: {err}", args.schema_path.display()))?;
     let fixer = Fixer::with_options(&schema, args.opts).map_err(|err| err.to_string())?;
 
     let mut raw = String::new();
@@ -73,17 +75,22 @@ fn run() -> Result<u8, String> {
 }
 
 /// `Ok(None)` means help was requested.
-fn parse_args(mut argv: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
+fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, String> {
     let mut schema_path = None;
     let mut opts = FixOptions::default();
     while let Some(arg) = argv.next() {
-        match arg.as_str() {
+        match arg.to_str().ok_or("option is not valid UTF-8")? {
             "-h" | "--help" => return Ok(None),
-            "--schema" => schema_path = Some(argv.next().ok_or("--schema needs a path")?),
+            "--schema" => {
+                schema_path = Some(PathBuf::from(argv.next().ok_or("--schema needs a path")?))
+            }
             "--drop-additional" => opts.drop_additional_properties = true,
             "--no-defaults" => opts.fill_defaults = false,
             "--max-input-bytes" => {
                 let text = argv.next().ok_or("--max-input-bytes needs a number")?;
+                let text = text
+                    .to_str()
+                    .ok_or("--max-input-bytes: not a UTF-8 number")?;
                 let limit = text
                     .parse()
                     .map_err(|_| format!("--max-input-bytes: not a number: {text}"))?;
