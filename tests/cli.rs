@@ -58,18 +58,21 @@ fn exit_2_when_invalid() {
 #[test]
 fn exit_3_on_bad_schema_or_usage() {
     let bad = schema_file("bad.json", r#"{"type": 12}"#);
-    assert_eq!(
-        cli(&["--schema", bad.to_str().unwrap()], "{}")
-            .status
-            .code(),
-        Some(3)
-    );
-    assert_eq!(
-        cli(&["--schema", "/nonexistent/s.json"], "{}")
-            .status
-            .code(),
-        Some(3)
-    );
-    assert_eq!(cli(&[], "{}").status.code(), Some(3));
-    assert_eq!(cli(&["--bogus"], "{}").status.code(), Some(3));
+    // A usage or schema error exits before reading stdin. Writing to a
+    // pipe here can race the child and fail the test itself with BrokenPipe.
+    for args in [
+        &["--schema", bad.to_str().unwrap()][..],
+        &["--schema", "/nonexistent/s.json"],
+        &[],
+        &["--bogus"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3), "{args:?}");
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).starts_with("schemafix: "));
+    }
 }
