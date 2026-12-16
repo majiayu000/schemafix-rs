@@ -11,10 +11,11 @@ use schemafix::{FixOptions, Fixer, Outcome};
 use serde_json::Value;
 
 const USAGE: &str = "usage: schemafix --schema <schema.json> [--drop-additional] [--no-defaults] \
-[--max-input-bytes <n>] < input
+[--max-input-bytes <n>] [--valid-only] < input
 
-Reads LLM output on stdin, writes the corrected JSON on stdout,
-fixes and retry hints on stderr.
+Reads LLM output on stdin and writes any resulting JSON on stdout.
+Use --valid-only to omit JSON that still fails schema validation.
+Fixes and retry hints stay on stderr.
 
 exit codes: 0 valid, 1 fixed, 2 invalid, 3 input/schema/usage error";
 
@@ -26,6 +27,7 @@ const EXIT_ERROR: u8 = 3;
 struct Args {
     schema_path: PathBuf,
     opts: FixOptions,
+    valid_only: bool,
 }
 
 fn main() -> ExitCode {
@@ -58,7 +60,9 @@ fn run() -> Result<u8, String> {
         .map_err(|err| format!("cannot read stdin: {err}"))?;
 
     let outcome = fixer.fix(&raw);
-    if let Some(value) = outcome.value() {
+    if (!args.valid_only || !matches!(outcome, Outcome::Invalid { .. }))
+        && let Some(value) = outcome.value()
+    {
         println!("{value}");
     }
     for fix in outcome.fixes() {
@@ -78,6 +82,7 @@ fn run() -> Result<u8, String> {
 fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, String> {
     let mut schema_path = None;
     let mut opts = FixOptions::default();
+    let mut valid_only = false;
     while let Some(arg) = argv.next() {
         match arg.to_str().ok_or("option is not valid UTF-8")? {
             "-h" | "--help" => return Ok(None),
@@ -86,6 +91,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
             }
             "--drop-additional" => opts.drop_additional_properties = true,
             "--no-defaults" => opts.fill_defaults = false,
+            "--valid-only" => valid_only = true,
             "--max-input-bytes" => {
                 let text = argv.next().ok_or("--max-input-bytes needs a number")?;
                 let text = text
@@ -100,5 +106,9 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
         }
     }
     let schema_path = schema_path.ok_or_else(|| format!("--schema is required\n{USAGE}"))?;
-    Ok(Some(Args { schema_path, opts }))
+    Ok(Some(Args {
+        schema_path,
+        opts,
+        valid_only,
+    }))
 }

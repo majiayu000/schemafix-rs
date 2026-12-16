@@ -66,8 +66,12 @@ let (weather, fixes) = schemafix::parse::<Weather>(raw)?;
 cargo run --bin schemafix -- --schema schema.json < llm_output.txt
 ```
 
-可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`。
-stdout 输出最终 JSON（无法解析时不输出），stderr 输出每条 Fix 及失败时的 retry hint。
+可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`、`--valid-only`。
+默认 stdout 输出解析后的 JSON，即使退出码为 2、JSON 仍不符合 schema；无法解析时不输出。
+stderr 输出每条 Fix 及失败时的 retry hint。
+
+如果把 stdout 交给下游程序，使用 `--valid-only` 可确保只输出符合 schema 的 JSON
+（退出码 0 或 1）。退出码为 2 时 stdout 为空，stderr 和退出码不变。
 
 | 退出码 | 含义 |
 |---|---|
