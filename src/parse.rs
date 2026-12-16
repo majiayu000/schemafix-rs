@@ -55,12 +55,18 @@ fn embedded_json(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
     // A leading comment can contain sample JSON. Ignore consecutive
     // prefix comments before choosing the first *actual* document.
-    let mut content = trimmed;
+    let mut content = trimmed
+        .strip_prefix('\u{feff}')
+        .unwrap_or(trimmed)
+        .trim_start();
     while let Some(end) = comment_end(content, 0) {
         content = content[end..].trim_start();
     }
     if content != trimmed && serde_json::from_str::<Value>(content).is_ok() {
         return Some(content);
+    }
+    if let Some(scalar) = scalar_before_comments(content) {
+        return Some(scalar);
     }
     let bracket = content.find(['{', '[']);
     // A fence only counts when it opens before any JSON bracket, so a fence
@@ -73,6 +79,32 @@ fn embedded_json(raw: &str) -> Option<&str> {
     };
     let span = span.trim();
     (!span.is_empty() && span != trimmed).then_some(span)
+}
+
+/// Brackets in a quoted scalar or in the comment following it are data,
+/// not a replacement document. Do not consume a number that starts prose
+/// or a second document: the entire suffix must consist of comments.
+fn scalar_before_comments(text: &str) -> Option<&str> {
+    let candidate = match text.as_bytes().first()? {
+        // A string can contain literal comment markers and escaped quotes.
+        b'"' => text,
+        // A stream parser requires a delimiter after an unquoted scalar.
+        // Let it see EOF for adjacent comments such as true/* ... */.
+        b'-' | b'0'..=b'9' | b't' | b'f' | b'n' => &text[..text.find(['/', '#'])?],
+        _ => return None,
+    };
+    let mut values = serde_json::Deserializer::from_str(candidate).into_iter::<Value>();
+    values.next()?.ok()?;
+    let end = values.byte_offset();
+    let mut tail = text[end..].trim_start();
+    if tail.is_empty() {
+        return None;
+    }
+    while !tail.is_empty() {
+        let next = comment_end(tail, 0)?;
+        tail = tail[next..].trim_start();
+    }
+    Some(&text[..end])
 }
 
 fn fence_body(after_open: &str) -> &str {
@@ -136,7 +168,7 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
     if let Some(body) = tail.strip_prefix("/*") {
         Some(body.find("*/").map_or(text.len(), |n| index + n + 4))
     } else if tail.starts_with("//") || tail.starts_with('#') {
-        Some(tail.find('\n').map_or(text.len(), |n| index + n))
+        Some(tail.find(['\r', '\n']).map_or(text.len(), |n| index + n))
     } else {
         None
     }
