@@ -69,7 +69,7 @@ fn embedded_json(raw: &str) -> Option<&str> {
         Some(open) if bracket.is_none_or(|b| open < b) => {
             fence_body(&content[open + FENCE.len()..])
         }
-        _ => bracket_span(content, bracket?),
+        _ => prose_span(&content[bracket?..]),
     };
     let span = span.trim();
     (!span.is_empty() && span != trimmed).then_some(span)
@@ -83,10 +83,50 @@ fn fence_body(after_open: &str) -> &str {
     body.find(FENCE).map_or(body, |close| &body[..close])
 }
 
-/// From `start` up to the bracket that closes it, skipping brackets inside
-/// double-quoted strings and comments; the whole rest when it never closes.
-fn bracket_span(text: &str, start: usize) -> &str {
-    let rest = &text[start..];
+/// Ignore simple Markdown citations before a document. A marker such as
+/// [1](https://example.invalid) can itself look like a valid integer array.
+fn prose_span(first: &str) -> &str {
+    let mut candidate = first;
+    while let Some(tail) = after_source_link(candidate) {
+        let next = tail.find(['{', '[']).unwrap_or(tail.len());
+        if let Some(open) = tail[..next].find(FENCE) {
+            return fence_body(&tail[open + FENCE.len()..]);
+        }
+        if next == tail.len() {
+            // No other document candidate: preserve the previous fallback.
+            return bracket_span(first);
+        }
+        candidate = &tail[next..];
+    }
+    bracket_span(candidate)
+}
+
+/// Only a plain label followed immediately by a complete HTTP(S) destination.
+/// Keep arrays of strings, objects or multiple values out of this heuristic.
+fn after_source_link(text: &str) -> Option<&str> {
+    let (label, dest) = text.strip_prefix('[')?.split_once("](")?;
+    if label.is_empty() || label.contains(['[', ']', '{', '}', '"', ',', '\r', '\n']) {
+        return None;
+    }
+    let url = dest
+        .strip_prefix("https://")
+        .or_else(|| dest.strip_prefix("http://"))?;
+    let mut depth = 0usize;
+    for (i, byte) in url.bytes().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' if depth == 0 => return (i > 0).then(|| &url[i + 1..]),
+            b')' => depth -= 1,
+            _ if byte.is_ascii_whitespace() => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Up to the matching bracket, skipping strings and comments. Keep the
+/// entire remainder if the value is truncated.
+fn bracket_span(rest: &str) -> &str {
     let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
     let mut skip_to = 0;
     for (index, byte) in rest.bytes().enumerate() {
