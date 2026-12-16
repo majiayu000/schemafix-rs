@@ -81,8 +81,12 @@ impl Fixer {
         if !self.validator.is_valid(&value) {
             let mut corrector = Corrector::new(&self.schema, &self.opts, &self.branches);
             corrector.correct(&mut value, &self.schema, &JsonPointer::root());
-            fixes.extend(corrector.into_fixes());
-            if !self.validator.is_valid(&value) {
+            // The first check already rejected this value. Only schema fixes
+            // can have changed it since then (not earlier parsing fixes).
+            let corrections = corrector.into_fixes();
+            let unchanged = corrections.is_empty();
+            fixes.extend(corrections);
+            if unchanged || !self.validator.is_valid(&value) {
                 let errors = self.violations(&value);
                 return Outcome::Invalid {
                     value: Some(value),
@@ -113,5 +117,46 @@ impl Fixer {
                 message: err.to_string(),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn unchanged_invalid_input_only_needs_one_check_and_its_diagnostics() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&calls);
+        let schema = json!({"type": "array", "items": {"format": "checked"}});
+        let mut fixer = Fixer::new(&schema).unwrap();
+        fixer.validator = jsonschema::options()
+            .with_format("checked", move |text| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                text == "ok"
+            })
+            .should_validate_formats(true)
+            .build(&schema)
+            .unwrap();
+
+        let input = json!(["ok", "bad"]);
+        assert!(!fixer.validator.is_valid(&input));
+        let errors = fixer.violations(&input);
+        let expected_calls = calls.swap(0, Ordering::Relaxed);
+        assert!(expected_calls > 0);
+        for raw in [r#"["ok","bad"]"#, r#"Result: ["ok","bad"]"#] {
+            let outcome = fixer.fix(raw);
+            assert_eq!(outcome.value(), Some(&input));
+            assert!(
+                matches!(outcome, Outcome::Invalid { errors: ref found, .. } if found == &errors)
+            );
+            assert_eq!(calls.swap(0, Ordering::Relaxed), expected_calls);
+        }
     }
 }
