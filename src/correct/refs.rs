@@ -66,14 +66,45 @@ fn starts_resource(draft: Draft, node: &Value) -> bool {
         .is_some_and(|id| !id.is_empty())
 }
 
-/// The schema a local `$ref` points to, if `schema` has one.
+/// Resolve a fragment against the resource's declared or default draft.
 pub(super) fn target<'a>(root: &'a Value, schema: &Value) -> Option<&'a Value> {
-    let reference = schema.get("$ref")?.as_str()?;
-    let pointer = reference.strip_prefix('#')?;
-    if pointer.is_empty() {
-        return Some(root);
+    target_in(root, schema, Draft::default())
+}
+
+/// Embedded resources can inherit a non-default dialect from an ancestor.
+fn target_in<'a>(root: &'a Value, schema: &Value, draft: Draft) -> Option<&'a Value> {
+    let fragment = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
+    if fragment.is_empty() || fragment.starts_with('/') {
+        return root.pointer(fragment);
     }
-    root.pointer(pointer)
+    static_anchor(root, fragment, draft.detect(root))
+}
+
+pub(super) fn static_anchor<'a>(root: &'a Value, name: &str, draft: Draft) -> Option<&'a Value> {
+    if !draft.is_known_keyword("$anchor") {
+        return None;
+    }
+    // Only visit subschemas, never defaults/examples. A new resource owns
+    // its own anchors. Leave ambiguous or dynamic names to the validator.
+    let mut found = None;
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if !std::ptr::eq(node, root) && starts_resource(draft, node) {
+            continue;
+        }
+        if draft.is_known_keyword("$dynamicAnchor")
+            && node.get("$dynamicAnchor").and_then(Value::as_str) == Some(name)
+        {
+            return None;
+        }
+        if node.get("$anchor").and_then(Value::as_str) == Some(name)
+            && found.replace(node).is_some()
+        {
+            return None;
+        }
+        pending.extend(draft.subresources_of(node));
+    }
+    found
 }
 
 // A pointer such as #/$defs/Row/properties/code can enter Row's resource
@@ -110,7 +141,7 @@ pub(super) fn resolved<'a>(
         if starts_resource(draft, current) {
             resource = current;
         }
-        match target(resource, current) {
+        match target_in(resource, current, draft) {
             Some(next) => {
                 resource = containing_resource(resource, current, |node| {
                     starts_resource(draft.detect(node), node)

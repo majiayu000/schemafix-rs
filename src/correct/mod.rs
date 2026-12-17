@@ -12,6 +12,8 @@ mod stringified;
 
 pub(crate) use refs::Resources;
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use crate::fix::{Fix, JsonPointer};
@@ -25,6 +27,7 @@ pub(crate) struct Corrector<'a> {
     opts: &'a FixOptions,
     resources: &'a Resources,
     draft: jsonschema::Draft,
+    anchors: HashMap<usize, Option<&'a Value>>,
     fixes: Vec<Fix>,
 }
 
@@ -35,6 +38,7 @@ impl<'a> Corrector<'a> {
             opts,
             resources,
             draft: resources.draft(root).expect("compiled schema resource"),
+            anchors: HashMap::new(),
             fixes: Vec::new(),
         }
     }
@@ -68,8 +72,8 @@ impl<'a> Corrector<'a> {
             self.fixes.extend(nested.into_fixes());
             return;
         }
-        if let Some(target) = refs::target(self.root, schema)
-            && ref_depth < MAX_REF_DEPTH
+        if ref_depth < MAX_REF_DEPTH
+            && let Some(target) = self.reference_target(schema)
         {
             let base = self.resources.reference_base(self.root, schema);
             self.correct_at_depth(value, target, path, ref_depth + 1, base);
@@ -90,6 +94,19 @@ impl<'a> Corrector<'a> {
                 self.correct_at_depth(value, subschema, path, ref_depth + 1, self.root);
             }
         }
+    }
+
+    fn reference_target(&mut self, schema: &Value) -> Option<&'a Value> {
+        let fragment = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
+        if fragment.is_empty() || fragment.starts_with('/') {
+            return refs::target(self.root, schema);
+        }
+        // A named lookup walks the resource. Reuse its result when the same
+        // item schema is applied to every element of an array.
+        *self
+            .anchors
+            .entry(std::ptr::from_ref(schema) as usize)
+            .or_insert_with(|| refs::static_anchor(self.root, fragment, self.draft))
     }
 
     fn record(&mut self, fix: Fix) {
