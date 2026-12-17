@@ -136,19 +136,16 @@ fn drop_additional(
     {
         return;
     }
-    let extra: Vec<String> = object
-        .keys()
-        .filter(|name| properties.is_none_or(|known| !known.contains_key(*name)))
-        .cloned()
-        .collect();
-    for name in extra {
-        if let Some(removed) = object.remove(&name) {
-            c.record(Fix {
-                path: path.child(&name),
-                kind: FixKind::DropAdditionalProperty,
-                before: Some(removed),
-                after: None,
-            });
+    object.retain(|name, value| {
+        if properties.is_some_and(|known| known.contains_key(name)) {
+            return true;
         }
-    }
+        c.record(Fix {
+            path: path.child(name),
+            kind: FixKind::DropAdditionalProperty,
+            before: Some(std::mem::take(value)),
+            after: None,
+        });
+        false
+    });
 }
