@@ -58,12 +58,15 @@ fn tilde_fence(raw: &str) -> Option<&str> {
     while let Some(end) = comment_end(rest.trim_start(), 0) {
         rest = &rest.trim_start()[end..];
     }
-    while let Some((line, tail)) = rest.split_once('\n') {
+    // Split on either line ending without normalizing the audit text.
+    // The extra empty line at a CRLF boundary cannot open or close a fence.
+    let endings = ['\r', '\n'];
+    while let Some((line, tail)) = rest.split_once(endings) {
         let marker = line.trim_start_matches(' ');
         if line.len() - marker.len() <= 3 && marker.starts_with("~~~") {
             let width = marker.len() - marker.trim_start_matches('~').len();
             let mut end = 0;
-            for line in tail.split_inclusive('\n') {
+            for line in tail.split_inclusive(endings) {
                 let trimmed = line.trim_start_matches(' ');
                 let close = trimmed.trim_end_matches([' ', '\t', '\r', '\n']);
                 if line.len() - trimmed.len() <= 3
