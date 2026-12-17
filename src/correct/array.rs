@@ -55,7 +55,18 @@ pub(super) fn correct(
     if !items_schema.is_object() {
         return;
     }
-    for (index, item) in items.iter_mut().enumerate() {
+    // In 2020-12, `items` applies only after this schema object's
+    // `prefixItems`. Leave tuple positions to validation, as for older
+    // tuple-form `items`, rather than coercing them against the tail schema.
+    let prefix_len = if c.draft == jsonschema::Draft::Draft202012 {
+        schema
+            .get("prefixItems")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len)
+    } else {
+        0
+    };
+    for (index, item) in items.iter_mut().enumerate().skip(prefix_len) {
         c.correct(item, items_schema, &path.child(index));
     }
 }
