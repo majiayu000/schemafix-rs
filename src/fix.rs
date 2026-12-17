@@ -16,8 +16,25 @@ impl JsonPointer {
 
     /// Return a pointer to a child property or array index.
     pub fn child(&self, token: impl fmt::Display) -> Self {
-        let token = token.to_string().replace('~', "~0").replace('/', "~1");
-        Self(format!("{}/{}", self.0, token))
+        let token = token.to_string();
+        // Each reserved byte expands to two ASCII bytes. Count only this
+        // token; the parent's escapes must stay verbatim.
+        let extra = token.bytes().filter(|b| matches!(b, b'~' | b'/')).count();
+        let mut pointer = String::with_capacity(self.0.len() + 1 + token.len() + extra);
+        pointer.push_str(&self.0);
+        pointer.push('/');
+        if extra == 0 {
+            pointer.push_str(&token);
+            return Self(pointer);
+        }
+        for ch in token.chars() {
+            match ch {
+                '~' => pointer.push_str("~0"),
+                '/' => pointer.push_str("~1"),
+                _ => pointer.push(ch),
+            }
+        }
+        Self(pointer)
     }
 
     /// The pointer text, e.g. `/items/0/name`.
