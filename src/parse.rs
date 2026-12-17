@@ -125,6 +125,21 @@ fn fence_body(after_open: &str) -> &str {
     let body = after_open
         .find('\n')
         .map_or(after_open, |eol| &after_open[eol + 1..]);
+    // Prefer a Markdown closing fence on its own line. An inline run of
+    // backticks may belong to a JSON string rather than close the wrapper.
+    let mut end = 0;
+    for line in body.split_inclusive('\n') {
+        let marker = line.trim_start_matches(' ');
+        let close = marker.trim_end_matches([' ', '\t', '\r', '\n']);
+        if line.len() - marker.len() <= 3
+            && close.len() >= FENCE.len()
+            && close.bytes().all(|b| b == b'`')
+        {
+            return &body[..end];
+        }
+        end += line.len();
+    }
+    // Preserve extraction for nonstandard inline wrappers.
     body.find(FENCE).map_or(body, |close| &body[..close])
 }
 
