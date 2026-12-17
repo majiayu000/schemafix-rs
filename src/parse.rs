@@ -30,20 +30,24 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
     if let Ok(value) = serde_json::from_str(text) {
         return Ok(value);
     }
-    let repaired = jsonrepair_rs::jsonrepair(text)
+    let mut repaired = jsonrepair_rs::jsonrepair(text)
         .map_err(|err| format!("output is not valid JSON and could not be repaired: {err}"))?;
     let value = serde_json::from_str(&repaired)
         .map_err(|err| format!("repaired output is not valid JSON: {err}"))?;
-    fixes.push(text_fix(FixKind::SyntaxRepair, text, &repaired));
+    // Reuse the repair buffer unless stripped comments left it mostly empty.
+    if repaired.capacity() > repaired.len().saturating_mul(2) {
+        repaired.shrink_to_fit();
+    }
+    fixes.push(text_fix(FixKind::SyntaxRepair, text, repaired));
     Ok(value)
 }
 
-fn text_fix(kind: FixKind, before: &str, after: &str) -> Fix {
+fn text_fix(kind: FixKind, before: &str, after: impl Into<String>) -> Fix {
     Fix::replaced(
         &JsonPointer::root(),
         kind,
         Value::String(before.to_owned()),
-        Value::String(after.to_owned()),
+        Value::String(after.into()),
     )
 }
 

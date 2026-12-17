@@ -23,8 +23,11 @@ impl fmt::Display for FixError {
         match self {
             Self::Schema(err) => err.fmt(f),
             Self::Invalid(outcome) => {
-                let hint = outcome.retry_hint().unwrap_or_default();
-                write!(f, "output does not match schema: {hint}")
+                f.write_str("output does not match schema: ")?;
+                if let Outcome::Invalid { errors, .. } = outcome {
+                    crate::hint::write_to(f, errors)?;
+                }
+                Ok(())
             }
             Self::Deserialize(err) => write!(f, "deserialize failed: {err}"),
         }
