@@ -75,3 +75,12 @@ fn keeps_backticks_inside_a_markdown_fenced_json_string() {
     assert_eq!(value, json!({"note": "use ``` inline", "id": 3}));
     assert_eq!(kinds, [FixKind::ExtractJson]);
 }
+
+#[test]
+fn bare_cr_backtick_wrappers_keep_complete_json_tokens() {
+    let schema = json!({"type": "string"});
+    let raw = "Result:\r```json\r\"label [7]\"\r``` \rDone.";
+    let (value, kinds) = expect_fixed(run(&schema, raw));
+    assert_eq!(value, json!("label [7]"));
+    assert_eq!(kinds, [FixKind::ExtractJson]);
+}

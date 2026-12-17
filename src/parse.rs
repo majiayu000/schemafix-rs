@@ -122,13 +122,14 @@ fn embedded_json(raw: &str) -> Option<&str> {
 
 fn fence_body(after_open: &str) -> &str {
     // Skip the info string (e.g. `json`) up to the end of the fence line.
+    let endings = ['\r', '\n'];
     let body = after_open
-        .find('\n')
+        .find(endings)
         .map_or(after_open, |eol| &after_open[eol + 1..]);
     // Prefer a Markdown closing fence on its own line. An inline run of
     // backticks may belong to a JSON string rather than close the wrapper.
     let mut end = 0;
-    for line in body.split_inclusive('\n') {
+    for line in body.split_inclusive(endings) {
         let marker = line.trim_start_matches(' ');
         let close = marker.trim_end_matches([' ', '\t', '\r', '\n']);
         if line.len() - marker.len() <= 3
