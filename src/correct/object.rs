@@ -19,7 +19,7 @@ pub(super) fn correct(
     // additionalProperties schema from this same schema object.
     let additional = schema
         .get("additionalProperties")
-        .filter(|value| value.is_object() && schema.get("patternProperties").is_none());
+        .filter(|value| value.is_object() && !has_pattern_properties(schema));
     if properties.is_some() || additional.is_some() {
         for (name, child) in object.iter_mut() {
             if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional) {
@@ -122,6 +122,14 @@ fn insert_default(
     });
 }
 
+// An empty pattern map matches no keys, exactly like an absent keyword.
+// Keep a conservative guard for nonempty or malformed declarations.
+fn has_pattern_properties(schema: &Value) -> bool {
+    schema
+        .get("patternProperties")
+        .is_some_and(|patterns| !patterns.as_object().is_some_and(Map::is_empty))
+}
+
 fn drop_additional(
     c: &mut Corrector<'_>,
     object: &mut Map<String, Value>,
@@ -132,7 +140,7 @@ fn drop_additional(
     // patternProperties would need regex matching to decide; leave such
     // objects to validation rather than guess.
     if schema.get("additionalProperties") != Some(&Value::Bool(false))
-        || schema.get("patternProperties").is_some()
+        || has_pattern_properties(schema)
     {
         return;
     }

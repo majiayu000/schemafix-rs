@@ -37,3 +37,15 @@ fn leaves_pattern_based_applicability_to_validation() {
         json!({"raw":"9", "extra":"12"})
     );
 }
+
+#[test]
+fn repairs_additional_values_when_pattern_map_is_empty() {
+    let schema = json!({
+        "properties": {"known": {"type": "string"}},
+        "patternProperties": {},
+        "additionalProperties": {"type": "integer"}
+    });
+    let (value, kinds) = expect_fixed(run(&schema, r#"{"known":"9","extra":"12"}"#));
+    assert_eq!(value, json!({"known":"9","extra":12}));
+    assert_eq!(kinds, [FixKind::StringToNumber]);
+}
