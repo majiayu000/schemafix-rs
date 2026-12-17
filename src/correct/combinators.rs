@@ -73,7 +73,7 @@ fn correct_branches(
 ) {
     let checks: Vec<_> = branches
         .iter()
-        .map(|branch| c.branches.get(branch))
+        .map(|branch| c.resources.branches.get(branch))
         .collect();
     // Any branch that already accepts the value means there is nothing to fix;
     // several accepting branches of a oneOf is an ambiguity left to validation.
@@ -108,16 +108,44 @@ fn correct_branches(
     }
 }
 
+impl Branches {
+    /// Bind embedded alternatives to the resource that supplies their local
+    /// definitions. Never substitute definitions from the enclosing document.
+    pub(super) fn bind_resource(&mut self, base: &Value, draft: jsonschema::Draft, node: &Value) {
+        for (key, _) in KEYWORDS {
+            if let Some(branches) = node.get(key).and_then(Value::as_array) {
+                for branch in branches {
+                    self.0
+                        .insert(address(branch), standalone_in(base, draft, branch));
+                }
+            }
+        }
+    }
+}
+
 /// Compile a branch as a standalone schema, carrying the root's dialect and
 /// local definitions so `#/$defs/...` references still resolve.
 fn standalone(root: &Value, branch: &Value) -> Option<jsonschema::Validator> {
-    let mut schema = refs::resolved(root, branch).clone();
+    standalone_in(root, jsonschema::Draft::default().detect(root), branch)
+}
+
+fn standalone_in(
+    root: &Value,
+    draft: jsonschema::Draft,
+    branch: &Value,
+) -> Option<jsonschema::Validator> {
+    let (root, resolved, draft) = refs::resolved(root, branch, draft);
+    let mut schema = resolved.clone();
     if let (Some(object), Some(root_object)) = (schema.as_object_mut(), root.as_object()) {
         for key in ["$schema", "$defs", "definitions"] {
             if let Some(shared) = root_object.get(key) {
                 object.entry(key).or_insert_with(|| shared.clone());
             }
         }
+    }
+    // A resource without $schema still inherits its enclosing dialect.
+    if draft != jsonschema::Draft::default() && schema.get("$schema").is_none() {
+        return jsonschema::options().with_draft(draft).build(&schema).ok();
     }
     jsonschema::validator_for(&schema).ok()
 }

@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use crate::correct::{Branches, Corrector};
+use crate::correct::{Corrector, Resources};
 use crate::fix::JsonPointer;
 use crate::{Outcome, SchemaError, SchemaViolation, parse};
 
@@ -33,7 +33,7 @@ pub struct Fixer {
     // Fixer moves.
     schema: Box<Value>,
     validator: jsonschema::Validator,
-    branches: Branches,
+    branches: Resources,
     opts: FixOptions,
 }
 
@@ -49,7 +49,7 @@ impl Fixer {
         let validator =
             jsonschema::validator_for(schema).map_err(|err| SchemaError(err.to_string()))?;
         let schema = Box::new(schema.clone());
-        let branches = Branches::compile(&schema);
+        let branches = Resources::compile(&schema);
         Ok(Self {
             schema,
             validator,

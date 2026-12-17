@@ -49,7 +49,8 @@ fn fill_defaults(
         let Some(property) = properties.get(name) else {
             continue;
         };
-        let Some(default) = refs::resolved(c.root, property).get("default") else {
+        let (_, resolved, _) = refs::resolved(c.root, property, c.draft);
+        let Some(default) = resolved.get("default") else {
             continue;
         };
         object.insert(name.to_owned(), default.clone());
