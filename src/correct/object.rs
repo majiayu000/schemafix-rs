@@ -24,6 +24,7 @@ pub(super) fn correct(
     }
     if c.opts.fill_defaults {
         fill_defaults(c, object, schema, properties, path);
+        fill_conjunctive_defaults(c, object, schema, path);
     }
     if c.opts.drop_additional_properties {
         drop_additional(c, object, schema, properties, path);
@@ -49,17 +50,71 @@ fn fill_defaults(
         let Some(property) = properties.get(name) else {
             continue;
         };
-        let Some(default) = refs::resolved(c.root, property).get("default") else {
+        let (_, resolved, _) = refs::resolved(c.root, property, c.draft);
+        let Some(default) = resolved.get("default") else {
             continue;
         };
-        object.insert(name.to_owned(), default.clone());
-        c.record(Fix {
-            path: path.child(name),
-            kind: FixKind::FillDefault,
-            before: None,
-            after: Some(default.clone()),
-        });
+        insert_default(c, object, name, default, path);
     }
+}
+
+/// A required key and its default can be split between unconditional
+/// conjuncts. Only join direct declarations: nested alternatives and
+/// reference scopes are not interchangeable with this object.
+fn fill_conjunctive_defaults(
+    c: &mut Corrector<'_>,
+    object: &mut Map<String, Value>,
+    schema: &Value,
+    path: &JsonPointer,
+) {
+    let Some(parts) = schema.get("allOf").and_then(Value::as_array) else {
+        return;
+    };
+    let members = || std::iter::once(schema).chain(parts);
+    if members().any(|s| s.get("$ref").is_some()) {
+        return;
+    }
+
+    for member in members() {
+        let Some(required) = member.get("required").and_then(Value::as_array) else {
+            continue;
+        };
+        for name in required.iter().filter_map(Value::as_str) {
+            if object.contains_key(name)
+                || member.get("properties").and_then(|p| p.get(name)).is_some()
+            {
+                continue;
+            }
+            // Do not choose between competing definitions or interpret a
+            // $ref sibling as an unconditional default in a legacy dialect.
+            let mut declarations = members().filter_map(|s| s.get("properties")?.get(name));
+            let Some(property) = declarations.next() else {
+                continue;
+            };
+            if declarations.next().is_some() || property.get("$ref").is_some() {
+                continue;
+            }
+            if let Some(default) = property.get("default") {
+                insert_default(c, object, name, default, path);
+            }
+        }
+    }
+}
+
+fn insert_default(
+    c: &mut Corrector<'_>,
+    object: &mut Map<String, Value>,
+    name: &str,
+    default: &Value,
+    path: &JsonPointer,
+) {
+    object.insert(name.to_owned(), default.clone());
+    c.record(Fix {
+        path: path.child(name),
+        kind: FixKind::FillDefault,
+        before: None,
+        after: Some(default.clone()),
+    });
 }
 
 fn drop_additional(

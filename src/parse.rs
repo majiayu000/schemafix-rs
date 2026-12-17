@@ -20,7 +20,7 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
         fixes.push(text_fix(FixKind::ExtractJson, raw, document));
         return Ok(value);
     }
-    let text = match embedded_json(raw) {
+    let text = match tilde_fence(raw).or_else(|| embedded_json(raw)) {
         Some(span) => {
             fixes.push(text_fix(FixKind::ExtractJson, raw, span));
             span
@@ -45,6 +45,44 @@ fn text_fix(kind: FixKind, before: &str, after: &str) -> Fix {
         Value::String(before.to_owned()),
         Value::String(after.to_owned()),
     )
+}
+
+/// A tilde fence is line-oriented: inline tildes in prose or JSON strings do
+/// not open or close it. Respect an earlier container or backtick fence.
+fn tilde_fence(raw: &str) -> Option<&str> {
+    if !raw.contains("~~~") {
+        return None;
+    }
+    let mut rest = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    // Tildes in a leading comment can be a sample rather than the result.
+    while let Some(end) = comment_end(rest.trim_start(), 0) {
+        rest = &rest.trim_start()[end..];
+    }
+    while let Some((line, tail)) = rest.split_once('\n') {
+        let marker = line.trim_start_matches(' ');
+        if line.len() - marker.len() <= 3 && marker.starts_with("~~~") {
+            let width = marker.len() - marker.trim_start_matches('~').len();
+            let mut end = 0;
+            for line in tail.split_inclusive('\n') {
+                let trimmed = line.trim_start_matches(' ');
+                let close = trimmed.trim_end_matches([' ', '\t', '\r', '\n']);
+                if line.len() - trimmed.len() <= 3
+                    && close.len() >= width
+                    && close.bytes().all(|b| b == b'~')
+                {
+                    break;
+                }
+                end += line.len();
+            }
+            let body = tail[..end].trim();
+            return (!body.is_empty()).then_some(body);
+        }
+        if line.contains(['{', '[']) || line.contains(FENCE) {
+            return None;
+        }
+        rest = tail;
+    }
+    None
 }
 
 /// The JSON-looking part of `raw` when it is wrapped in prose or a code

@@ -10,7 +10,7 @@ mod refs;
 mod scalar;
 mod stringified;
 
-pub(crate) use combinators::Branches;
+pub(crate) use refs::Resources;
 
 use serde_json::Value;
 
@@ -23,16 +23,18 @@ const MAX_REF_DEPTH: usize = 32;
 pub(crate) struct Corrector<'a> {
     root: &'a Value,
     opts: &'a FixOptions,
-    branches: &'a Branches,
+    resources: &'a Resources,
+    draft: jsonschema::Draft,
     fixes: Vec<Fix>,
 }
 
 impl<'a> Corrector<'a> {
-    pub(crate) fn new(root: &'a Value, opts: &'a FixOptions, branches: &'a Branches) -> Self {
+    pub(crate) fn new(root: &'a Value, opts: &'a FixOptions, resources: &'a Resources) -> Self {
         Self {
             root,
             opts,
-            branches,
+            resources,
+            draft: resources.draft(root).expect("compiled schema resource"),
             fixes: Vec::new(),
         }
     }
@@ -42,7 +44,7 @@ impl<'a> Corrector<'a> {
     }
 
     pub(crate) fn correct(&mut self, value: &mut Value, schema: &Value, path: &JsonPointer) {
-        self.correct_at_depth(value, schema, path, 0);
+        self.correct_at_depth(value, schema, path, 0, self.root);
     }
 
     fn correct_at_depth(
@@ -51,11 +53,26 @@ impl<'a> Corrector<'a> {
         schema: &Value,
         path: &JsonPointer,
         ref_depth: usize,
+        base: &Value,
     ) {
+        let resource = if self.resources.draft(schema).is_some() {
+            schema
+        } else {
+            base
+        };
+        if !std::ptr::eq(self.root, resource) {
+            // Limit the new base to this subtree, including trials and
+            // required defaults. Keep the same reference depth budget.
+            let mut nested = Corrector::new(resource, self.opts, self.resources);
+            nested.correct_at_depth(value, schema, path, ref_depth, resource);
+            self.fixes.extend(nested.into_fixes());
+            return;
+        }
         if let Some(target) = refs::target(self.root, schema)
             && ref_depth < MAX_REF_DEPTH
         {
-            self.correct_at_depth(value, target, path, ref_depth + 1);
+            let base = self.resources.reference_base(self.root, schema);
+            self.correct_at_depth(value, target, path, ref_depth + 1, base);
         }
         let types = declared_types(schema);
         array::unwrap_singleton(self, value, &types, path);
@@ -70,7 +87,7 @@ impl<'a> Corrector<'a> {
             && ref_depth < MAX_REF_DEPTH
         {
             for subschema in subschemas {
-                self.correct_at_depth(value, subschema, path, ref_depth + 1);
+                self.correct_at_depth(value, subschema, path, ref_depth + 1, self.root);
             }
         }
     }
@@ -82,7 +99,7 @@ impl<'a> Corrector<'a> {
     /// A fresh corrector that shares the schema root and options, used to try
     /// a combinator branch without committing its fixes.
     fn trial(&self) -> Corrector<'a> {
-        Corrector::new(self.root, self.opts, self.branches)
+        Corrector::new(self.root, self.opts, self.resources)
     }
 }
 
