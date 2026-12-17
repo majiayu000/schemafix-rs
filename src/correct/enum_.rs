@@ -24,12 +24,11 @@ pub(super) fn correct(
 fn matching_enum_string(value: &Value, schema: &Value) -> Option<String> {
     let current = value.as_str()?;
     let choices = schema.get("enum")?.as_array()?;
-    if choices.iter().any(|choice| choice == value) {
-        return None;
-    }
-
     let mut matching = None;
     for choice in choices.iter().filter_map(Value::as_str) {
+        if choice == current {
+            return None;
+        }
         if choice.eq_ignore_ascii_case(current) {
             match matching {
                 None => matching = Some(choice),
