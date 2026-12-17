@@ -1,6 +1,6 @@
 //! Render schema violations as text for the next model turn.
 
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 use crate::SchemaViolation;
 
@@ -21,9 +21,14 @@ pub(crate) fn render(errors: &[SchemaViolation]) -> String {
         size + "\n- : ".len() + path_len + error.message.len()
     });
     let mut text = String::with_capacity(capacity);
-    text.push_str(HEADER);
-    for error in errors {
-        write!(text, "\n- {error}").expect("writing to a String cannot fail");
-    }
+    write_to(&mut text, errors).expect("writing to a String cannot fail");
     text
+}
+
+pub(crate) fn write_to(out: &mut impl Write, errors: &[SchemaViolation]) -> fmt::Result {
+    out.write_str(HEADER)?;
+    for error in errors {
+        write!(out, "\n- {error}")?;
+    }
+    Ok(())
 }
