@@ -52,7 +52,9 @@ pub(super) fn correct(
     let (Some(items), Some(items_schema)) = (value.as_array_mut(), schema.get("items")) else {
         return;
     };
-    if !items_schema.is_object() {
+    // No correction can come from an empty schema; avoid walking each item
+    // and constructing its pointer.
+    if !items_schema.as_object().is_some_and(|map| !map.is_empty()) {
         return;
     }
     // In 2020-12, `items` applies only after this schema object's
