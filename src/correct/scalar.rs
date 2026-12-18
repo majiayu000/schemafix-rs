@@ -1,5 +1,7 @@
 //! String → null / boolean / number conversions driven by `type`.
 
+use std::borrow::Cow;
+
 use serde_json::{Number, Value};
 
 use super::Corrector;
@@ -105,33 +107,37 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
 }
 
 /// Split a decimal into (negative, significant digits, base-10 exponent).
-fn normalized_decimal(text: &str) -> Option<(bool, String, i64)> {
+fn normalized_decimal(text: &str) -> Option<(bool, Cow<'_, str>, i64)> {
     let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
     let fraction_len = mantissa
         .split_once('.')
         .map_or(0, |(_, fraction)| fraction.len());
     let negative = mantissa.starts_with('-');
-    let mut digits: String = mantissa
-        .trim_start_matches('-')
-        .chars()
-        .filter(|ch| *ch != '.')
-        .collect();
-    let leading_zeros = digits.len() - digits.trim_start_matches('0').len();
-    if leading_zeros == digits.len() {
+    let unsigned = mantissa.trim_start_matches('-');
+    let significant = |ch: char| ch != '0' && ch != '.';
+    let Some(first) = unsigned.find(significant) else {
         // A zero mantissa is exact regardless of sign or exponent.
-        digits.clear();
-        digits.push('0');
-        return Some((false, digits, 0));
-    }
-    let significant_end = digits.trim_end_matches('0').len();
-    let trailing_zeros = digits.len() - significant_end;
+        return Some((false, Cow::Borrowed("0"), 0));
+    };
+    let last = unsigned.rfind(significant)? + 1;
+    let trailing_zeros = unsigned[last..]
+        .bytes()
+        .filter(|&byte| byte == b'0')
+        .count();
     let exponent = exponent
         .parse::<i64>()
         .ok()?
         .checked_sub(i64::try_from(fraction_len).ok()?)?
         .checked_add(i64::try_from(trailing_zeros).ok()?)?;
-    digits.truncate(significant_end);
-    // Reuse the parsed digit buffer instead of allocating a signed copy.
-    drop(digits.drain(..leading_zeros));
+    let significant = &unsigned[first..last];
+    let digits = match significant.split_once('.') {
+        Some((whole, fraction)) => {
+            let mut joined = String::with_capacity(whole.len() + fraction.len());
+            joined.push_str(whole);
+            joined.push_str(fraction);
+            Cow::Owned(joined)
+        }
+        None => Cow::Borrowed(significant),
+    };
     Some((negative, digits, exponent))
 }
