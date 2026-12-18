@@ -84,3 +84,12 @@ fn bare_cr_backtick_wrappers_keep_complete_json_tokens() {
     assert_eq!(value, json!("label [7]"));
     assert_eq!(kinds, [FixKind::ExtractJson]);
 }
+
+#[test]
+fn longer_backtick_fence_keeps_shorter_lines_inside_json_comments() {
+    let raw = "Here:\n````json\n{ /*\n```\n*/ \"label\": \"Queue\" }\n````\nDone.";
+    assert_eq!(
+        run(&json!({}), raw).value(),
+        Some(&json!({"label":"Queue"}))
+    );
+}
