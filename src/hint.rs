@@ -9,16 +9,8 @@ Fix the problems below and reply with only the corrected JSON value, no prose or
 Problems (JSON Pointer: error):";
 
 pub(crate) fn render(errors: &[SchemaViolation]) -> String {
-    // Reserve once for ordinary pointers. Display still decides how to render
-    // each path; an escaped pointer can grow the buffer if needed.
     let capacity = errors.iter().fold(HEADER.len(), |size, error| {
-        let path = error.path.as_str();
-        let path_len = if path.is_empty() {
-            "(root)".len()
-        } else {
-            path.len()
-        };
-        size + "\n- : ".len() + path_len + error.message.len()
+        size + "\n- : ".len() + pointer_display_len(error.path.as_str()) + error.message.len()
     });
     let mut text = String::with_capacity(capacity);
     write_to(&mut text, errors).expect("writing to a String cannot fail");
@@ -31,4 +23,25 @@ pub(crate) fn write_to(out: &mut impl Write, errors: &[SchemaViolation]) -> fmt:
         write!(out, "\n- {error}")?;
     }
     Ok(())
+}
+
+// Match the one-line JSON string representation used by JsonPointer's
+// Display for control characters. Ordinary paths are rendered verbatim.
+fn pointer_display_len(path: &str) -> usize {
+    if path.is_empty() {
+        return "(root)".len();
+    }
+    if !path.bytes().any(|byte| byte < 0x20) {
+        return path.len();
+    }
+    path.len()
+        + 2
+        + path
+            .bytes()
+            .map(|byte| match byte {
+                b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 8 | 12 => 1,
+                0..=31 => 5,
+                _ => 0,
+            })
+            .sum::<usize>()
 }
