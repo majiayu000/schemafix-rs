@@ -17,12 +17,15 @@ pub(super) fn correct(
     let properties = schema.get("properties").and_then(Value::as_object);
     // Without patternProperties, unlisted keys unambiguously use the
     // additionalProperties schema from this same schema object.
-    let additional = schema
-        .get("additionalProperties")
-        .filter(|value| value.is_object() && !has_pattern_properties(schema));
+    let additional = schema.get("additionalProperties").filter(|value| {
+        value.as_object().is_some_and(|map| !map.is_empty()) && !has_pattern_properties(schema)
+    });
     if properties.is_some() || additional.is_some() {
         for (name, child) in object.iter_mut() {
-            if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional) {
+            // A declared empty property still wins over additionalProperties.
+            if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
+                && !child_schema.as_object().is_some_and(Map::is_empty)
+            {
                 c.correct(child, child_schema, &path.child(name));
             }
         }
