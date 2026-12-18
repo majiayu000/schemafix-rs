@@ -23,13 +23,14 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
     let text = match tilde_fence(raw).or_else(|| embedded_json(raw)) {
         Some(span) => {
             fixes.push(text_fix(FixKind::ExtractJson, raw, span));
+            if let Ok(value) = serde_json::from_str(span) {
+                return Ok(value);
+            }
             span
         }
+        // The initial strict parse already rejected the unchanged input.
         None => raw,
     };
-    if let Ok(value) = serde_json::from_str(text) {
-        return Ok(value);
-    }
     let mut repaired = jsonrepair_rs::jsonrepair(text)
         .map_err(|err| format!("output is not valid JSON and could not be repaired: {err}"))?;
     let value = serde_json::from_str(&repaired)
