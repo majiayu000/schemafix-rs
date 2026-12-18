@@ -78,11 +78,20 @@ impl<'a> Corrector<'a> {
             let base = self.resources.reference_base(self.root, schema);
             self.correct_at_depth(value, target, path, ref_depth + 1, base);
         }
-        // A single type is common, especially for every item in an array.
-        // Borrow a one-element slice instead of allocating a Vec per visit.
+        // Avoid allocating a type list on each visit for ordinary unions.
+        // JSON Schema defines seven distinct named types.
+        let mut short = [""; 7];
         let multiple;
         let types: &[&str] = match schema.get("type") {
             Some(Value::String(name)) => &[name.as_str()],
+            Some(Value::Array(names)) if names.len() <= short.len() => {
+                let mut count = 0;
+                for name in names.iter().filter_map(Value::as_str) {
+                    short[count] = name;
+                    count += 1;
+                }
+                &short[..count]
+            }
             Some(Value::Array(names)) => {
                 multiple = names.iter().filter_map(Value::as_str).collect::<Vec<_>>();
                 &multiple
