@@ -104,33 +104,34 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
     }
 }
 
-/// Split a decimal into (signed significant digits, base-10 exponent).
-fn normalized_decimal(text: &str) -> Option<(String, i64)> {
+/// Split a decimal into (negative, significant digits, base-10 exponent).
+fn normalized_decimal(text: &str) -> Option<(bool, String, i64)> {
     let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
     let fraction_len = mantissa
         .split_once('.')
         .map_or(0, |(_, fraction)| fraction.len());
     let negative = mantissa.starts_with('-');
-    let digits: String = mantissa
+    let mut digits: String = mantissa
         .trim_start_matches('-')
         .chars()
         .filter(|ch| *ch != '.')
         .collect();
-    let significant = digits.trim_start_matches('0').trim_end_matches('0');
-    if significant.is_empty() {
-        // A zero mantissa is exact regardless of the exponent's magnitude.
-        return Some(("0".to_owned(), 0));
+    let leading_zeros = digits.len() - digits.trim_start_matches('0').len();
+    if leading_zeros == digits.len() {
+        // A zero mantissa is exact regardless of sign or exponent.
+        digits.clear();
+        digits.push('0');
+        return Some((false, digits, 0));
     }
-    let trailing_zeros = digits.len() - digits.trim_end_matches('0').len();
+    let significant_end = digits.trim_end_matches('0').len();
+    let trailing_zeros = digits.len() - significant_end;
     let exponent = exponent
         .parse::<i64>()
         .ok()?
         .checked_sub(i64::try_from(fraction_len).ok()?)?
         .checked_add(i64::try_from(trailing_zeros).ok()?)?;
-    let signed_digits = if negative {
-        format!("-{significant}")
-    } else {
-        significant.to_owned()
-    };
-    Some((signed_digits, exponent))
+    digits.truncate(significant_end);
+    // Reuse the parsed digit buffer instead of allocating a signed copy.
+    drop(digits.drain(..leading_zeros));
+    Some((negative, digits, exponent))
 }
