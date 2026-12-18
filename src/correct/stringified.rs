@@ -19,6 +19,16 @@ pub(super) fn correct(
     if !wants_container || types.contains(&"string") {
         return;
     }
+    // A different leading token cannot deserialize to an accepted container.
+    // Avoid building a potentially large rejected value in that case.
+    let first = text
+        .bytes()
+        .find(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'));
+    if !matches!(first, Some(b'{') if types.contains(&"object"))
+        && !matches!(first, Some(b'[') if types.contains(&"array"))
+    {
+        return;
+    }
     let Ok(parsed) = serde_json::from_str::<Value>(text) else {
         return;
     };
