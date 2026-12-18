@@ -45,3 +45,35 @@ fn prior_documents_and_inline_tildes_keep_their_meaning() {
         assert_eq!(kinds, [FixKind::ExtractJson]);
     }
 }
+
+#[test]
+fn bare_cr_and_mixed_endings_preserve_the_original_fenced_body() {
+    let body = "\"Claim [99] 新 ~~~\"";
+    for (intro, open, close) in [
+        ("\r", "\r", "\r"),
+        ("\r", "\r\n", "\n"),
+        ("\r\n", "\n", "\r"),
+    ] {
+        let raw = format!("Intro{intro}  ~~~~json{open}{body}{close}   ~~~~~ \t\rSee [7].");
+        let out = run(&json!({}), &raw);
+        assert_eq!(out.value(), Some(&json!("Claim [99] 新 ~~~")), "{raw:?}");
+        assert_eq!(out.fixes().len(), 1);
+        let fix = &out.fixes()[0];
+        assert_eq!(fix.kind, FixKind::ExtractJson);
+        assert_eq!(fix.before, Some(json!(raw)));
+        assert_eq!(fix.after, Some(json!(body)));
+    }
+}
+
+#[test]
+fn mixed_ending_extraction_preserves_inner_line_breaks_and_first_document() {
+    let body = "[\r\n  42,\r  27\n]";
+    let raw = format!("~~~json\r{body}\r~~~\r[7]");
+    let out = run(&json!({}), &raw);
+    assert_eq!(out.value(), Some(&json!([42, 27])));
+    assert_eq!(out.fixes()[0].after, Some(json!(body)));
+
+    let (value, kinds) = expect_fixed(run(&json!({}), "Result: [1]\r~~~json\r[2]\r~~~"));
+    assert_eq!(value, json!([1]));
+    assert_eq!(kinds, [FixKind::ExtractJson]);
+}

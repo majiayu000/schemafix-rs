@@ -78,11 +78,21 @@ impl<'a> Corrector<'a> {
             let base = self.resources.reference_base(self.root, schema);
             self.correct_at_depth(value, target, path, ref_depth + 1, base);
         }
-        let types = declared_types(schema);
-        array::unwrap_singleton(self, value, &types, path);
-        stringified::correct(self, value, &types, path);
-        scalar::correct(self, value, &types, path);
-        array::correct(self, value, schema, &types, path);
+        // A single type is common, especially for every item in an array.
+        // Borrow a one-element slice instead of allocating a Vec per visit.
+        let multiple;
+        let types: &[&str] = match schema.get("type") {
+            Some(Value::String(name)) => &[name.as_str()],
+            Some(Value::Array(names)) => {
+                multiple = names.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+                &multiple
+            }
+            _ => &[],
+        };
+        array::unwrap_singleton(self, value, types, path);
+        stringified::correct(self, value, types, path);
+        scalar::correct(self, value, types, path);
+        array::correct(self, value, schema, types, path);
         object::correct(self, value, schema, path);
         enum_::correct(self, value, schema, path);
         combinators::correct(self, value, schema, path);
@@ -117,15 +127,6 @@ impl<'a> Corrector<'a> {
     /// a combinator branch without committing its fixes.
     fn trial(&self) -> Corrector<'a> {
         Corrector::new(self.root, self.opts, self.resources)
-    }
-}
-
-/// The `type` keyword as a list; empty when absent.
-fn declared_types(schema: &Value) -> Vec<&str> {
-    match schema.get("type") {
-        Some(Value::String(name)) => vec![name.as_str()],
-        Some(Value::Array(names)) => names.iter().filter_map(Value::as_str).collect(),
-        _ => Vec::new(),
     }
 }
 

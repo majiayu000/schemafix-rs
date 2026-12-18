@@ -107,3 +107,11 @@ fn keeps_whole_decimal_beyond_exact_float_range() {
         expect_invalid_untouched(run(&prop(json!({"type": "integer"})), r#"{"v": "1e30"}"#));
     assert_eq!(value, json!({"v": "1e30"}));
 }
+
+#[test]
+fn does_not_round_near_whole_decimal_for_integer() {
+    let schema = prop(json!({"type": "integer"}));
+    let raw = r#"{"v": "1.00000000000000000001"}"#;
+    let value = expect_invalid_untouched(run(&schema, raw));
+    assert_eq!(value, json!({"v": "1.00000000000000000001"}));
+}
