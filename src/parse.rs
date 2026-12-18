@@ -111,16 +111,16 @@ fn embedded_json(raw: &str) -> Option<&str> {
     // A fence only counts when it opens before any JSON bracket, so a fence
     // inside a string value is not mistaken for a wrapper.
     let span = match content.find(FENCE) {
-        Some(open) if bracket.is_none_or(|b| open < b) => {
-            fence_body(&content[open + FENCE.len()..])
-        }
+        Some(open) if bracket.is_none_or(|b| open < b) => fence_body(&content[open..]),
         _ => bracket_span(content, bracket?),
     };
     let span = span.trim();
     (!span.is_empty() && span != trimmed).then_some(span)
 }
 
-fn fence_body(after_open: &str) -> &str {
+fn fence_body(fenced: &str) -> &str {
+    let width = fenced.bytes().take_while(|&b| b == b'`').count();
+    let (marker, after_open) = fenced.split_at(width);
     // Skip the info string (e.g. `json`) up to the end of the fence line.
     let endings = ['\r', '\n'];
     let body = after_open
@@ -133,7 +133,7 @@ fn fence_body(after_open: &str) -> &str {
         let marker = line.trim_start_matches(' ');
         let close = marker.trim_end_matches([' ', '\t', '\r', '\n']);
         if line.len() - marker.len() <= 3
-            && close.len() >= FENCE.len()
+            && close.len() >= width
             && close.bytes().all(|b| b == b'`')
         {
             return &body[..end];
@@ -141,7 +141,7 @@ fn fence_body(after_open: &str) -> &str {
         end += line.len();
     }
     // Preserve extraction for nonstandard inline wrappers.
-    body.find(FENCE).map_or(body, |close| &body[..close])
+    body.find(marker).map_or(body, |close| &body[..close])
 }
 
 /// From `start` up to the bracket that closes it, skipping brackets inside
