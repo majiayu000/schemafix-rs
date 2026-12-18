@@ -24,7 +24,7 @@ pub(super) fn correct(
         for (name, child) in object.iter_mut() {
             // A declared empty property still wins over additionalProperties.
             if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
-                && !child_schema.as_object().is_some_and(Map::is_empty)
+                && child_schema.as_object().is_some_and(|map| !map.is_empty())
             {
                 c.correct(child, child_schema, &path.child(name));
             }
