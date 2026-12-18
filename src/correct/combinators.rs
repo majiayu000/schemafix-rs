@@ -1,7 +1,7 @@
 //! `oneOf` / `anyOf`: keep a value that already matches a branch, otherwise
 //! take the first branch whose corrected value validates.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -10,7 +10,7 @@ use crate::fix::JsonPointer;
 
 const KEYWORDS: [(&str, bool); 2] = [("anyOf", false), ("oneOf", true)];
 
-/// Validators for every `anyOf`/`oneOf` branch in a schema, compiled once.
+/// Validators for `anyOf`/`oneOf` branches reachable by correction, compiled once.
 /// Keyed by the branch node's address inside the (boxed, never mutated)
 /// root schema; `None` marks a branch that cannot be compiled on its own.
 pub(crate) struct Branches(HashMap<usize, Option<jsonschema::Validator>>);
@@ -18,7 +18,33 @@ pub(crate) struct Branches(HashMap<usize, Option<jsonschema::Validator>>);
 impl Branches {
     pub(crate) fn compile(root: &Value) -> Self {
         let mut found = HashMap::new();
-        collect(root, root, &mut found);
+        // Mirror Corrector's schema edges. Literal examples, enum members and
+        // defaults can themselves contain keys named "anyOf" or "oneOf".
+        let mut pending = vec![root];
+        let mut visited = HashSet::new();
+        while let Some(node) = pending.pop() {
+            if !node.is_object() || !visited.insert(address(node)) {
+                continue;
+            }
+            // Follow even pointers outside $defs. Shared and recursive targets
+            // need only be visited once.
+            pending.extend(refs::target(root, node));
+            if let Some(properties) = node.get("properties").and_then(Value::as_object) {
+                pending.extend(properties.values());
+            }
+            pending.extend(node.get("items"));
+            if let Some(all) = node.get("allOf").and_then(Value::as_array) {
+                pending.extend(all);
+            }
+            for (keyword, _) in KEYWORDS {
+                if let Some(branches) = node.get(keyword).and_then(Value::as_array) {
+                    for branch in branches {
+                        found.insert(address(branch), standalone(root, branch));
+                        pending.push(branch);
+                    }
+                }
+            }
+        }
         Self(found)
     }
 
@@ -29,26 +55,6 @@ impl Branches {
 
 fn address(node: &Value) -> usize {
     std::ptr::from_ref(node) as usize
-}
-
-fn collect(root: &Value, node: &Value, found: &mut HashMap<usize, Option<jsonschema::Validator>>) {
-    match node {
-        Value::Object(map) => {
-            for (keyword, _) in KEYWORDS {
-                for branch in map
-                    .get(keyword)
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                {
-                    found.insert(address(branch), standalone(root, branch));
-                }
-            }
-            map.values().for_each(|child| collect(root, child, found));
-        }
-        Value::Array(items) => items.iter().for_each(|child| collect(root, child, found)),
-        _ => {}
-    }
 }
 
 pub(super) fn correct(
@@ -148,4 +154,46 @@ fn standalone_in(
         return jsonschema::options().with_draft(draft).build(&schema).ok();
     }
     jsonschema::validator_for(&schema).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Branches;
+    use crate::{Fixer, Outcome};
+    use serde_json::json;
+
+    #[test]
+    fn literal_data_is_not_compiled_as_alternative_schemas() {
+        let schema = json!({
+            "examples": [{"anyOf": [true, false]}],
+            "default": {"oneOf": [{"type": "number"}]},
+            "properties": {
+                "examples": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+                "value": {"enum": [{"oneOf": [123, 456]}]}
+            }
+        });
+        assert_eq!(Branches::compile(&schema).0.len(), 2);
+        let result = Fixer::new(&schema).unwrap().fix(r#"{"examples":"42"}"#);
+        assert!(matches!(result, Outcome::Fixed { value, .. } if value == json!({"examples":42})));
+    }
+
+    #[test]
+    fn nested_branches_remain_reachable_through_local_references() {
+        let schema = json!({
+            "components": {"row": {"oneOf": [
+                {"type": "boolean"}, {"type": "integer"}
+            ]}},
+            "properties": {
+                "rows": {"allOf": [{"items": {"$ref": "#/components/row"}}]},
+                "first": {"$ref": "#/components/row"},
+                "child": {"$ref": "#"}
+            }
+        });
+        assert_eq!(Branches::compile(&schema).0.len(), 2);
+        let result = Fixer::new(&schema)
+            .unwrap()
+            .fix(r#"{"rows":["1"],"first":"TRUE","child":{"first":"2"}}"#);
+        assert!(matches!(result, Outcome::Fixed { value, .. }
+            if value == json!({"rows":[1],"first":true,"child":{"first":2}})));
+    }
 }
