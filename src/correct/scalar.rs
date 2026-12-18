@@ -73,7 +73,14 @@ fn exact_whole_number(text: &str, number: &Number) -> Option<i64> {
     const MAX_EXACT: f64 = 9_007_199_254_740_992.0; // 2^53
     let float = number.as_f64()?;
     let whole = float.fract() == 0.0 && float.abs() <= MAX_EXACT;
-    (whole && numeric_string_round_trips(text, number)).then_some(float as i64)
+    if !whole {
+        return None;
+    }
+    let integer = float as i64;
+    // Compare against the integer we would emit, not the parsed Number,
+    // which can retain the entire fractional spelling in downstream builds.
+    let original = normalized_decimal(text)?;
+    (Some(original) == normalized_decimal(&integer.to_string())).then_some(integer)
 }
 
 /// Whether converting `text` to `number` loses no precision.

@@ -63,3 +63,33 @@ fn truncated_nested_output_is_not_cut_short() {
     assert_eq!(value, json!({"a": {"x": 1}, "b": [1, 2]}));
     assert_eq!(kinds, [FixKind::SyntaxRepair, FixKind::StringToNumber]);
 }
+
+#[test]
+fn keeps_backticks_inside_a_markdown_fenced_json_string() {
+    let schema = json!({"type": "object", "properties": {
+        "note": {"type": "string"},
+        "id": {"type": "integer"}
+    }, "required": ["note", "id"]});
+    let raw = "Result:\r\n```json\r\n{\"note\": \"use ``` inline\", \"id\": 3}\r\n```  \r\nDone.";
+    let (value, kinds) = expect_fixed(run(&schema, raw));
+    assert_eq!(value, json!({"note": "use ``` inline", "id": 3}));
+    assert_eq!(kinds, [FixKind::ExtractJson]);
+}
+
+#[test]
+fn bare_cr_backtick_wrappers_keep_complete_json_tokens() {
+    let schema = json!({"type": "string"});
+    let raw = "Result:\r```json\r\"label [7]\"\r``` \rDone.";
+    let (value, kinds) = expect_fixed(run(&schema, raw));
+    assert_eq!(value, json!("label [7]"));
+    assert_eq!(kinds, [FixKind::ExtractJson]);
+}
+
+#[test]
+fn longer_backtick_fence_keeps_shorter_lines_inside_json_comments() {
+    let raw = "Here:\n````json\n{ /*\n```\n*/ \"label\": \"Queue\" }\n````\nDone.";
+    assert_eq!(
+        run(&json!({}), raw).value(),
+        Some(&json!({"label":"Queue"}))
+    );
+}
