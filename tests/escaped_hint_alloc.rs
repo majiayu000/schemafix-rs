@@ -65,4 +65,14 @@ fn escaped_pointer_hints_reserve_the_emitted_length() {
         actual.capacity()
     );
     assert_eq!(actual.capacity(), actual.len());
+    assert!(
+        requests <= 2,
+        "escaped paths should not allocate temporary strings"
+    );
+    let all_controls: String = (0..=31).map(char::from).collect();
+    let mixed = format!("/雪{all_controls}/\"\\/é");
+    assert_eq!(
+        JsonPointer::from(mixed.as_str()).to_string(),
+        serde_json::to_string(&mixed).unwrap()
+    );
 }
