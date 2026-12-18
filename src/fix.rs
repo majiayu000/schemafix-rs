@@ -68,12 +68,41 @@ impl fmt::Display for JsonPointer {
         } else if self.0.bytes().any(|byte| byte < 0x20) {
             // Keep the human-readable pointer on one line. as_str() remains
             // the raw RFC 6901 pointer for lookups and programmatic callers.
-            let quoted = serde_json::to_string(&self.0).map_err(|_| fmt::Error)?;
-            f.write_str(&quoted)
+            write_quoted_pointer(f, &self.0)
         } else {
             f.write_str(&self.0)
         }
     }
+}
+
+// ASCII syntax bytes are UTF-8 boundaries, so each untouched span can
+// be written as-is, including any non-ASCII characters in the pointer.
+fn write_quoted_pointer(f: &mut fmt::Formatter<'_>, path: &str) -> fmt::Result {
+    f.write_str("\"")?;
+    let mut start = 0;
+    for (index, byte) in path.bytes().enumerate() {
+        let escape = match byte {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            b'\n' => "\\n",
+            b'\r' => "\\r",
+            b'\t' => "\\t",
+            8 => "\\b",
+            12 => "\\f",
+            0..=31 => {
+                f.write_str(&path[start..index])?;
+                write!(f, "\\u{byte:04x}")?;
+                start = index + 1;
+                continue;
+            }
+            _ => continue,
+        };
+        f.write_str(&path[start..index])?;
+        f.write_str(escape)?;
+        start = index + 1;
+    }
+    f.write_str(&path[start..])?;
+    f.write_str("\"")
 }
 
 /// What kind of correction was applied.
