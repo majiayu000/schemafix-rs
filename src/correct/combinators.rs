@@ -71,16 +71,28 @@ fn correct_branches(
     exactly_one: bool,
     path: &JsonPointer,
 ) {
-    let checks: Vec<_> = branches
-        .iter()
-        .map(|branch| c.resources.branches.get(branch))
-        .collect();
+    // Most unions have only a few branches. Cache their validators without
+    // allocating a list on every value while preserving branch order.
+    let mut short = [None; 4];
+    let large;
+    let checks = if branches.len() <= short.len() {
+        for (slot, branch) in short.iter_mut().zip(branches) {
+            *slot = c.resources.branches.get(branch);
+        }
+        &short[..branches.len()]
+    } else {
+        large = branches
+            .iter()
+            .map(|branch| c.resources.branches.get(branch))
+            .collect::<Vec<_>>();
+        &large
+    };
     // Any branch that already accepts the value means there is nothing to fix;
     // several accepting branches of a oneOf is an ambiguity left to validation.
     if checks.iter().flatten().any(|check| check.is_valid(value)) {
         return;
     }
-    for (branch, check) in branches.iter().zip(&checks) {
+    for (branch, check) in branches.iter().zip(checks) {
         let Some(check) = check else {
             continue;
         };
