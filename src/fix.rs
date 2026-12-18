@@ -132,14 +132,17 @@ impl Fix {
 
 impl fmt::Display for Fix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let show = |v: &Option<Value>| v.as_ref().map_or("<none>".to_owned(), Value::to_string);
-        write!(
-            f,
-            "{} {}: {} -> {}",
-            self.path,
-            self.kind,
-            show(&self.before),
-            show(&self.after)
-        )
+        fn show(f: &mut fmt::Formatter<'_>, value: &Option<Value>) -> fmt::Result {
+            match value {
+                Some(value) => write!(f, "{value}"),
+                None => f.write_str("<none>"),
+            }
+        }
+        // Write directly to the caller instead of keeping both serialized
+        // values in temporary strings for the lifetime of this record.
+        write!(f, "{} {}: ", self.path, self.kind)?;
+        show(f, &self.before)?;
+        f.write_str(" -> ")?;
+        show(f, &self.after)
     }
 }
