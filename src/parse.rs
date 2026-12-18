@@ -20,7 +20,7 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
         fixes.push(text_fix(FixKind::ExtractJson, raw, document));
         return Ok(value);
     }
-    let text = match embedded_json(raw) {
+    let text = match tilde_fence(raw).or_else(|| embedded_json(raw)) {
         Some(span) => {
             fixes.push(text_fix(FixKind::ExtractJson, raw, span));
             span
@@ -30,21 +30,66 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
     if let Ok(value) = serde_json::from_str(text) {
         return Ok(value);
     }
-    let repaired = jsonrepair_rs::jsonrepair(text)
+    let mut repaired = jsonrepair_rs::jsonrepair(text)
         .map_err(|err| format!("output is not valid JSON and could not be repaired: {err}"))?;
     let value = serde_json::from_str(&repaired)
         .map_err(|err| format!("repaired output is not valid JSON: {err}"))?;
-    fixes.push(text_fix(FixKind::SyntaxRepair, text, &repaired));
+    // Reuse the repair buffer unless stripped comments left it mostly empty.
+    if repaired.capacity() > repaired.len().saturating_mul(2) {
+        repaired.shrink_to_fit();
+    }
+    fixes.push(text_fix(FixKind::SyntaxRepair, text, repaired));
     Ok(value)
 }
 
-fn text_fix(kind: FixKind, before: &str, after: &str) -> Fix {
+fn text_fix(kind: FixKind, before: &str, after: impl Into<String>) -> Fix {
     Fix::replaced(
         &JsonPointer::root(),
         kind,
         Value::String(before.to_owned()),
-        Value::String(after.to_owned()),
+        Value::String(after.into()),
     )
+}
+
+/// A tilde fence is line-oriented: inline tildes in prose or JSON strings do
+/// not open or close it. Respect an earlier container or backtick fence.
+fn tilde_fence(raw: &str) -> Option<&str> {
+    if !raw.contains("~~~") {
+        return None;
+    }
+    let mut rest = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    // Tildes in a leading comment can be a sample rather than the result.
+    while let Some(end) = comment_end(rest.trim_start(), 0) {
+        rest = &rest.trim_start()[end..];
+    }
+    // Split on either line ending without normalizing the audit text.
+    // The extra empty line at a CRLF boundary cannot open or close a fence.
+    let endings = ['\r', '\n'];
+    while let Some((line, tail)) = rest.split_once(endings) {
+        let marker = line.trim_start_matches(' ');
+        if line.len() - marker.len() <= 3 && marker.starts_with("~~~") {
+            let width = marker.len() - marker.trim_start_matches('~').len();
+            let mut end = 0;
+            for line in tail.split_inclusive(endings) {
+                let trimmed = line.trim_start_matches(' ');
+                let close = trimmed.trim_end_matches([' ', '\t', '\r', '\n']);
+                if line.len() - trimmed.len() <= 3
+                    && close.len() >= width
+                    && close.bytes().all(|b| b == b'~')
+                {
+                    break;
+                }
+                end += line.len();
+            }
+            let body = tail[..end].trim();
+            return (!body.is_empty()).then_some(body);
+        }
+        if line.contains(['{', '[']) || line.contains(FENCE) {
+            return None;
+        }
+        rest = tail;
+    }
+    None
 }
 
 /// The JSON-looking part of `raw` when it is wrapped in prose or a code
@@ -72,9 +117,7 @@ fn embedded_json(raw: &str) -> Option<&str> {
     // A fence only counts when it opens before any JSON bracket, so a fence
     // inside a string value is not mistaken for a wrapper.
     let span = match content.find(FENCE) {
-        Some(open) if bracket.is_none_or(|b| open < b) => {
-            fence_body(&content[open + FENCE.len()..])
-        }
+        Some(open) if bracket.is_none_or(|b| open < b) => fence_body(&content[open..]),
         _ => bracket_span(content, bracket?),
     };
     let span = span.trim();
@@ -107,12 +150,30 @@ fn scalar_before_comments(text: &str) -> Option<&str> {
     Some(&text[..end])
 }
 
-fn fence_body(after_open: &str) -> &str {
+fn fence_body(fenced: &str) -> &str {
+    let width = fenced.bytes().take_while(|&b| b == b'`').count();
+    let (marker, after_open) = fenced.split_at(width);
     // Skip the info string (e.g. `json`) up to the end of the fence line.
+    let endings = ['\r', '\n'];
     let body = after_open
-        .find('\n')
+        .find(endings)
         .map_or(after_open, |eol| &after_open[eol + 1..]);
-    body.find(FENCE).map_or(body, |close| &body[..close])
+    // Prefer a Markdown closing fence on its own line. An inline run of
+    // backticks may belong to a JSON string rather than close the wrapper.
+    let mut end = 0;
+    for line in body.split_inclusive(endings) {
+        let marker = line.trim_start_matches(' ');
+        let close = marker.trim_end_matches([' ', '\t', '\r', '\n']);
+        if line.len() - marker.len() <= 3
+            && close.len() >= width
+            && close.bytes().all(|b| b == b'`')
+        {
+            return &body[..end];
+        }
+        end += line.len();
+    }
+    // Preserve extraction for nonstandard inline wrappers.
+    body.find(marker).map_or(body, |close| &body[..close])
 }
 
 /// From `start` up to the bracket that closes it, skipping brackets inside

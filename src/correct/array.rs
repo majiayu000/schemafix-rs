@@ -52,10 +52,23 @@ pub(super) fn correct(
     let (Some(items), Some(items_schema)) = (value.as_array_mut(), schema.get("items")) else {
         return;
     };
-    if !items_schema.is_object() {
+    // No correction can come from an empty schema; avoid walking each item
+    // and constructing its pointer.
+    if !items_schema.as_object().is_some_and(|map| !map.is_empty()) {
         return;
     }
-    for (index, item) in items.iter_mut().enumerate() {
+    // In 2020-12, `items` applies only after this schema object's
+    // `prefixItems`. Leave tuple positions to validation, as for older
+    // tuple-form `items`, rather than coercing them against the tail schema.
+    let prefix_len = if c.draft == jsonschema::Draft::Draft202012 {
+        schema
+            .get("prefixItems")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len)
+    } else {
+        0
+    };
+    for (index, item) in items.iter_mut().enumerate().skip(prefix_len) {
         c.correct(item, items_schema, &path.child(index));
     }
 }

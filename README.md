@@ -66,8 +66,12 @@ let (weather, fixes) = schemafix::parse::<Weather>(raw)?;
 cargo run --bin schemafix -- --schema schema.json < llm_output.txt
 ```
 
-可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`。
-stdout 输出最终 JSON（无法解析时不输出），stderr 输出每条 Fix 及失败时的 retry hint。
+可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`、`--valid-only`。
+默认 stdout 输出解析后的 JSON，即使退出码为 2、JSON 仍不符合 schema；无法解析时不输出。
+stderr 输出每条 Fix 及失败时的 retry hint。
+
+如果把 stdout 交给下游程序，使用 `--valid-only` 可确保只输出符合 schema 的 JSON
+（退出码 0 或 1）。退出码为 2 时 stdout 为空，stderr 和退出码不变。
 
 | 退出码 | 含义 |
 |---|---|
@@ -93,7 +97,7 @@ stdout 输出最终 JSON（无法解析时不输出），stderr 输出每条 Fix
 | `fill_default` | 见 `fill_defaults` | 非 required 属性；没有 `default` |
 | `drop_additional_property` | 见 `drop_additional_properties` | 有 `patternProperties` 时（不做正则判断） |
 
-递归：`properties`、`items`（单 schema 形式）、本地 `$ref`（`#`、`#/$defs/...`、`#/definitions/...`）、`allOf`（依次套用每个子 schema）。
+递归：`properties`、`items`（单 schema 形式）、本地 `$ref`（`#`、`#/$defs/...`、`#/definitions/...`，以及 2019-09 / 2020-12 草案同一资源内的静态 `$anchor`，如 `#Count`）、`allOf`（依次套用每个子 schema）。
 `anyOf`/`oneOf`：值已满足某个分支就不动；否则按顺序取第一个"纠正后能通过该分支校验"的分支；`oneOf` 还要求纠正后的值只匹配一个分支。
 
 安全原则：输入一开始就通过校验时不做任何 schema 纠正；有歧义时保持原值，交给校验进入 `Invalid`。

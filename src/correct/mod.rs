@@ -10,7 +10,9 @@ mod refs;
 mod scalar;
 mod stringified;
 
-pub(crate) use combinators::Branches;
+pub(crate) use refs::Resources;
+
+use std::collections::HashMap;
 
 use serde_json::Value;
 
@@ -23,16 +25,20 @@ const MAX_REF_DEPTH: usize = 32;
 pub(crate) struct Corrector<'a> {
     root: &'a Value,
     opts: &'a FixOptions,
-    branches: &'a Branches,
+    resources: &'a Resources,
+    draft: jsonschema::Draft,
+    anchors: HashMap<usize, Option<&'a Value>>,
     fixes: Vec<Fix>,
 }
 
 impl<'a> Corrector<'a> {
-    pub(crate) fn new(root: &'a Value, opts: &'a FixOptions, branches: &'a Branches) -> Self {
+    pub(crate) fn new(root: &'a Value, opts: &'a FixOptions, resources: &'a Resources) -> Self {
         Self {
             root,
             opts,
-            branches,
+            resources,
+            draft: resources.draft(root).expect("compiled schema resource"),
+            anchors: HashMap::new(),
             fixes: Vec::new(),
         }
     }
@@ -42,7 +48,7 @@ impl<'a> Corrector<'a> {
     }
 
     pub(crate) fn correct(&mut self, value: &mut Value, schema: &Value, path: &JsonPointer) {
-        self.correct_at_depth(value, schema, path, 0);
+        self.correct_at_depth(value, schema, path, 0, self.root);
     }
 
     fn correct_at_depth(
@@ -51,17 +57,42 @@ impl<'a> Corrector<'a> {
         schema: &Value,
         path: &JsonPointer,
         ref_depth: usize,
+        base: &Value,
     ) {
-        if let Some(target) = refs::target(self.root, schema)
-            && ref_depth < MAX_REF_DEPTH
-        {
-            self.correct_at_depth(value, target, path, ref_depth + 1);
+        let resource = if self.resources.draft(schema).is_some() {
+            schema
+        } else {
+            base
+        };
+        if !std::ptr::eq(self.root, resource) {
+            // Limit the new base to this subtree, including trials and
+            // required defaults. Keep the same reference depth budget.
+            let mut nested = Corrector::new(resource, self.opts, self.resources);
+            nested.correct_at_depth(value, schema, path, ref_depth, resource);
+            self.fixes.extend(nested.into_fixes());
+            return;
         }
-        let types = declared_types(schema);
-        array::unwrap_singleton(self, value, &types, path);
-        stringified::correct(self, value, &types, path);
-        scalar::correct(self, value, &types, path);
-        array::correct(self, value, schema, &types, path);
+        if ref_depth < MAX_REF_DEPTH
+            && let Some(target) = self.reference_target(schema)
+        {
+            let base = self.resources.reference_base(self.root, schema);
+            self.correct_at_depth(value, target, path, ref_depth + 1, base);
+        }
+        // A single type is common, especially for every item in an array.
+        // Borrow a one-element slice instead of allocating a Vec per visit.
+        let multiple;
+        let types: &[&str] = match schema.get("type") {
+            Some(Value::String(name)) => &[name.as_str()],
+            Some(Value::Array(names)) => {
+                multiple = names.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+                &multiple
+            }
+            _ => &[],
+        };
+        array::unwrap_singleton(self, value, types, path);
+        stringified::correct(self, value, types, path);
+        scalar::correct(self, value, types, path);
+        array::correct(self, value, schema, types, path);
         object::correct(self, value, schema, path);
         enum_::correct(self, value, schema, path);
         combinators::correct(self, value, schema, path);
@@ -70,9 +101,22 @@ impl<'a> Corrector<'a> {
             && ref_depth < MAX_REF_DEPTH
         {
             for subschema in subschemas {
-                self.correct_at_depth(value, subschema, path, ref_depth + 1);
+                self.correct_at_depth(value, subschema, path, ref_depth + 1, self.root);
             }
         }
+    }
+
+    fn reference_target(&mut self, schema: &Value) -> Option<&'a Value> {
+        let fragment = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
+        if fragment.is_empty() || fragment.starts_with('/') {
+            return refs::target(self.root, schema);
+        }
+        // A named lookup walks the resource. Reuse its result when the same
+        // item schema is applied to every element of an array.
+        *self
+            .anchors
+            .entry(std::ptr::from_ref(schema) as usize)
+            .or_insert_with(|| refs::static_anchor(self.root, fragment, self.draft))
     }
 
     fn record(&mut self, fix: Fix) {
@@ -82,16 +126,7 @@ impl<'a> Corrector<'a> {
     /// A fresh corrector that shares the schema root and options, used to try
     /// a combinator branch without committing its fixes.
     fn trial(&self) -> Corrector<'a> {
-        Corrector::new(self.root, self.opts, self.branches)
-    }
-}
-
-/// The `type` keyword as a list; empty when absent.
-fn declared_types(schema: &Value) -> Vec<&str> {
-    match schema.get("type") {
-        Some(Value::String(name)) => vec![name.as_str()],
-        Some(Value::Array(names)) => names.iter().filter_map(Value::as_str).collect(),
-        _ => Vec::new(),
+        Corrector::new(self.root, self.opts, self.resources)
     }
 }
 

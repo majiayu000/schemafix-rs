@@ -98,3 +98,17 @@ fn fix_paths_are_json_pointers() {
     let outcome = run(&schema, r#"{"a/b": ["1"]}"#);
     assert_eq!(outcome.fixes()[0].path.as_str(), "/a~1b/0");
 }
+
+#[test]
+fn drops_extra_keys_when_pattern_map_is_empty_only_if_enabled() {
+    let mut schema = closed();
+    schema["patternProperties"] = json!({});
+    let input = r#"{"a":1,"extra":2}"#;
+    assert_eq!(
+        expect_invalid_untouched(run(&schema, input)),
+        json!({"a":1,"extra":2})
+    );
+    let (value, kinds) = expect_fixed(run_with(&schema, input, dropping()));
+    assert_eq!(value, json!({"a":1}));
+    assert_eq!(kinds, [FixKind::DropAdditionalProperty]);
+}

@@ -1,12 +1,17 @@
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const SCHEMA: &str = r#"{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}"#;
 
 fn schema_file(name: &str, body: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("schemafix-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(name);
+    // Parallel tests in this process can request the same fixture name.
+    // Only uniqueness matters; no ordering of other memory is required.
+    static NEXT_FILE: AtomicUsize = AtomicUsize::new(0);
+    let id = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!("{id}-{name}"));
     std::fs::write(&path, body).unwrap();
     path
 }
@@ -74,5 +79,23 @@ fn exit_3_on_bad_schema_or_usage() {
         assert_eq!(out.status.code(), Some(3), "{args:?}");
         assert!(out.stdout.is_empty());
         assert!(String::from_utf8_lossy(&out.stderr).starts_with("schemafix: "));
+    }
+}
+
+#[test]
+fn repeated_fixture_names_keep_independent_contents() {
+    // Hold both paths before reading either so this fails deterministically
+    // if two tests can truncate each other's input between write and spawn.
+    let first = schema_file("shared.json", SCHEMA);
+    let second = schema_file("shared.json", r#"{"type":"string"}"#);
+    assert_ne!(first, second);
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), SCHEMA);
+    assert_eq!(
+        std::fs::read_to_string(&second).unwrap(),
+        r#"{"type":"string"}"#
+    );
+    for (path, code) in [(&first, 0), (&second, 2)] {
+        let out = cli(&["--schema", path.to_str().unwrap()], r#"{"n":1}"#);
+        assert_eq!(out.status.code(), Some(code));
     }
 }

@@ -25,3 +25,13 @@ fn keeps_string_with_no_match() {
     let value = expect_invalid_untouched(run(&schema, r#""kelvin""#));
     assert_eq!(value, json!("kelvin"));
 }
+
+#[test]
+fn matches_last_enum_member_after_many_unrelated_choices() {
+    let mut choices: Vec<_> = (0..256).map(|i| json!(format!("unrelated-{i}"))).collect();
+    choices.push(json!("Celsius"));
+    let schema = json!({"enum": choices});
+    let (value, kinds) = expect_fixed(run(&schema, r#""celsius""#));
+    assert_eq!(value, json!("Celsius"));
+    assert_eq!(kinds, [FixKind::EnumCase]);
+}
