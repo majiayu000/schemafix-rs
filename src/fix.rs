@@ -18,7 +18,11 @@ impl JsonPointer {
 
     /// Return a pointer to a child property or array index.
     pub fn child(&self, token: impl fmt::Display) -> Self {
-        let token = token.to_string();
+        self.child_key(&token.to_string())
+    }
+
+    /// Append an already borrowed property name without formatting a temporary string.
+    pub(crate) fn child_key(&self, token: &str) -> Self {
         // Each reserved byte expands to two ASCII bytes. Count only this
         // token; the parent's escapes must stay verbatim.
         let extra = token.bytes().filter(|b| matches!(b, b'~' | b'/')).count();
@@ -26,7 +30,7 @@ impl JsonPointer {
         pointer.push_str(&self.0);
         pointer.push('/');
         if extra == 0 {
-            pointer.push_str(&token);
+            pointer.push_str(token);
             return Self(pointer);
         }
         for ch in token.chars() {

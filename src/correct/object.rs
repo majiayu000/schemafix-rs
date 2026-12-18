@@ -26,7 +26,7 @@ pub(super) fn correct(
             if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
                 && child_schema.as_object().is_some_and(|map| !map.is_empty())
             {
-                c.correct(child, child_schema, &path.child(name));
+                c.correct(child, child_schema, &path.child_key(name));
             }
         }
     }
@@ -118,7 +118,7 @@ fn insert_default(
 ) {
     object.insert(name.to_owned(), default.clone());
     c.record(Fix {
-        path: path.child(name),
+        path: path.child_key(name),
         kind: FixKind::FillDefault,
         before: None,
         after: Some(default.clone()),
@@ -152,7 +152,7 @@ fn drop_additional(
             return true;
         }
         c.record(Fix {
-            path: path.child(name),
+            path: path.child_key(name),
             kind: FixKind::DropAdditionalProperty,
             before: Some(std::mem::take(value)),
             after: None,
