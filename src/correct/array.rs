@@ -69,6 +69,6 @@ pub(super) fn correct(
         0
     };
     for (index, item) in items.iter_mut().enumerate().skip(prefix_len) {
-        c.correct(item, items_schema, &path.child(index));
+        c.correct(item, items_schema, &path.child_index(index));
     }
 }

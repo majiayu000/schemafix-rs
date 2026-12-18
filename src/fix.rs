@@ -1,6 +1,6 @@
 //! Audit records for every change made to the model output.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use serde_json::Value;
 
@@ -36,6 +36,16 @@ impl JsonPointer {
                 _ => pointer.push(ch),
             }
         }
+        Self(pointer)
+    }
+
+    /// Append an array index directly; its decimal digits never need escaping.
+    pub(crate) fn child_index(&self, index: usize) -> Self {
+        let digits = index.checked_ilog10().unwrap_or(0) as usize + 1;
+        let mut pointer = String::with_capacity(self.0.len() + 1 + digits);
+        pointer.push_str(&self.0);
+        pointer.push('/');
+        write!(&mut pointer, "{index}").expect("formatting into a String cannot fail");
         Self(pointer)
     }
 
