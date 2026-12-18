@@ -1,0 +1,87 @@
+mod common;
+
+use common::{expect_invalid_untouched, run, run_with};
+use schemafix::{FixKind, FixOptions, Outcome};
+use serde_json::json;
+
+#[test]
+fn an_unconditional_requirement_can_use_the_parent_property_default() {
+    let schema = json!({
+        "properties": {"query": {
+            "properties": {"limit": {"type":"integer", "default": 10}},
+            "allOf": [{"required":["limit"]}, {"required":["limit"]}]
+        }}
+    });
+    let out = run(&schema, r#"{"query":{}}"#);
+    assert!(matches!(out, Outcome::Fixed { .. }));
+    assert_eq!(out.value(), Some(&json!({"query":{"limit":10}})));
+    assert_eq!(out.fixes().len(), 1);
+    let fix = &out.fixes()[0];
+    assert_eq!(fix.path.as_str(), "/query/limit");
+    assert_eq!(fix.kind, FixKind::FillDefault);
+    assert_eq!(fix.before, None);
+    assert_eq!(fix.after, Some(json!(10)));
+}
+
+#[test]
+fn a_property_declared_in_an_all_of_member_can_supply_a_separate_requirement() {
+    let definition = json!({"properties": {"mode": {"default":"compact"}}});
+    let requirement = json!({"required":["mode"]});
+    for schema in [
+        json!({"required":["mode"], "allOf":[definition]}),
+        json!({"allOf":[requirement,definition]}),
+        json!({"allOf":[definition,requirement]}),
+    ] {
+        let out = run(&schema, "{}");
+        assert!(matches!(out, Outcome::Fixed { .. }), "{schema}: {out:?}");
+        assert_eq!(out.value(), Some(&json!({"mode":"compact"})));
+        assert_eq!(out.fixes().len(), 1);
+    }
+}
+
+#[test]
+fn do_not_guess_between_competing_defaults_or_conditional_requirements() {
+    let conflicting = json!({"required":["k"], "allOf":[
+        {"properties":{"k":{"default":1}}}, {"properties":{"k":{"default":2}}}
+    ]});
+    assert_eq!(expect_invalid_untouched(run(&conflicting, "{}")), json!({}));
+    let optional = json!({"properties":{"k":{"default":1}}, "allOf":[
+        {"anyOf":[{"required":["k"]},{"required":["other"]}]}
+    ]});
+    assert_eq!(expect_invalid_untouched(run(&optional, "{}")), json!({}));
+}
+
+#[test]
+fn respect_opt_out_and_explicit_fields() {
+    let schema = json!({"properties":{"k":{"default":1}}, "allOf":[{"required":["k"]}]});
+    let opts = FixOptions {
+        fill_defaults: false,
+        ..FixOptions::default()
+    };
+    assert_eq!(
+        expect_invalid_untouched(run_with(&schema, "{}", opts)),
+        json!({})
+    );
+    assert!(
+        matches!(run(&schema, r#"{"k":null}"#), Outcome::Valid { value } if value == json!({"k":null}))
+    );
+}
+
+#[test]
+fn leave_reference_siblings_and_absent_optional_parents_alone() {
+    let legacy = json!({
+        "$schema":"http://json-schema.org/draft-04/schema#",
+        "definitions":{"n":{"type":"integer"}},
+        "allOf":[{"properties":{"k":{"$ref":"#/definitions/n","default":1}}},{"required":["k"]}]
+    });
+    assert_eq!(expect_invalid_untouched(run(&legacy, "{}")), json!({}));
+    let optional = json!({
+        "properties":{
+            "settings":{"properties":{"k":{"default":1}},"allOf":[{"required":["k"]}]},
+            "n":{"type":"integer"}
+        }
+    });
+    let out = run(&optional, r#"{"n":"2"}"#);
+    assert_eq!(out.value(), Some(&json!({"n":2})));
+    assert_eq!(out.fixes().len(), 1);
+}

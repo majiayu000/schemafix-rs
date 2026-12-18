@@ -5,6 +5,8 @@ use std::fmt;
 use serde_json::Value;
 
 /// An RFC 6901 JSON Pointer into the instance (`""` is the root).
+/// Display quotes pointers containing ASCII control bytes below 0x20 as JSON.
+/// Use [`Self::as_str`] for the raw pointer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct JsonPointer(String);
 
@@ -16,8 +18,25 @@ impl JsonPointer {
 
     /// Return a pointer to a child property or array index.
     pub fn child(&self, token: impl fmt::Display) -> Self {
-        let token = token.to_string().replace('~', "~0").replace('/', "~1");
-        Self(format!("{}/{}", self.0, token))
+        let token = token.to_string();
+        // Each reserved byte expands to two ASCII bytes. Count only this
+        // token; the parent's escapes must stay verbatim.
+        let extra = token.bytes().filter(|b| matches!(b, b'~' | b'/')).count();
+        let mut pointer = String::with_capacity(self.0.len() + 1 + token.len() + extra);
+        pointer.push_str(&self.0);
+        pointer.push('/');
+        if extra == 0 {
+            pointer.push_str(&token);
+            return Self(pointer);
+        }
+        for ch in token.chars() {
+            match ch {
+                '~' => pointer.push_str("~0"),
+                '/' => pointer.push_str("~1"),
+                _ => pointer.push(ch),
+            }
+        }
+        Self(pointer)
     }
 
     /// The pointer text, e.g. `/items/0/name`.
@@ -36,6 +55,11 @@ impl fmt::Display for JsonPointer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.0.is_empty() {
             f.write_str("(root)")
+        } else if self.0.bytes().any(|byte| byte < 0x20) {
+            // Keep the human-readable pointer on one line. as_str() remains
+            // the raw RFC 6901 pointer for lookups and programmatic callers.
+            let quoted = serde_json::to_string(&self.0).map_err(|_| fmt::Error)?;
+            f.write_str(&quoted)
         } else {
             f.write_str(&self.0)
         }
@@ -115,14 +139,17 @@ impl Fix {
 
 impl fmt::Display for Fix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let show = |v: &Option<Value>| v.as_ref().map_or("<none>".to_owned(), Value::to_string);
-        write!(
-            f,
-            "{} {}: {} -> {}",
-            self.path,
-            self.kind,
-            show(&self.before),
-            show(&self.after)
-        )
+        fn show(f: &mut fmt::Formatter<'_>, value: &Option<Value>) -> fmt::Result {
+            match value {
+                Some(value) => write!(f, "{value}"),
+                None => f.write_str("<none>"),
+            }
+        }
+        // Write directly to the caller instead of keeping both serialized
+        // values in temporary strings for the lifetime of this record.
+        write!(f, "{} {}: ", self.path, self.kind)?;
+        show(f, &self.before)?;
+        f.write_str(" -> ")?;
+        show(f, &self.after)
     }
 }

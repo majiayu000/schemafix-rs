@@ -89,3 +89,32 @@ fn oversized_input_is_rejected_before_parsing() {
 fn invalid_schema_is_an_error() {
     assert!(schemafix::Fixer::new(&json!({"type": 12})).is_err());
 }
+
+#[test]
+fn retry_hint_preserves_each_violation_in_order_without_a_trailing_newline() {
+    use schemafix::{JsonPointer, SchemaViolation};
+
+    let errors = vec![
+        SchemaViolation {
+            path: JsonPointer::root(),
+            message: "missing city".into(),
+        },
+        SchemaViolation {
+            path: JsonPointer::root().child("日/~").child(1),
+            message: "expected an integer: ½".into(),
+        },
+    ];
+    let invalid = Outcome::Invalid {
+        value: None,
+        fixes: vec![],
+        errors,
+    };
+    let expected = concat!(
+        "Your previous output did not match the required JSON schema. ",
+        "Fix the problems below and reply with only the corrected JSON value, ",
+        "no prose or code fences.\nProblems (JSON Pointer: error):",
+        "\n- (root): missing city",
+        "\n- /日~1~0/1: expected an integer: ½",
+    );
+    assert_eq!(invalid.retry_hint().as_deref(), Some(expected));
+}
