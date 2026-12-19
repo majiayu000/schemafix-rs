@@ -154,20 +154,24 @@ fn fence_body(fenced: &str) -> &str {
 }
 
 /// From `start` up to the bracket that closes it, skipping brackets inside
-/// double-quoted strings and comments; the whole rest when it never closes.
+/// quoted strings and comments; the whole rest when it never closes.
 fn bracket_span(text: &str, start: usize) -> &str {
     let rest = &text[start..];
-    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    let (mut depth, mut quote, mut escaped) = (0usize, 0, false);
+    let mut token = 0;
     let mut skip_to = 0;
     for (index, byte) in rest.bytes().enumerate() {
         if index < skip_to {
             continue;
         }
-        if in_string {
+        if quote != 0 {
             match byte {
                 _ if escaped => escaped = false,
                 b'\\' => escaped = true,
-                b'"' => in_string = false,
+                _ if byte == quote => {
+                    quote = 0;
+                    token = byte;
+                }
                 _ => {}
             }
             continue;
@@ -179,7 +183,10 @@ fn bracket_span(text: &str, start: usize) -> &str {
             continue;
         }
         match byte {
-            b'"' => in_string = true,
+            b'"' => quote = byte,
+            // Syntax repair accepts single-quoted strings. Only recognize
+            // them at token boundaries, not apostrophes in unquoted words.
+            b'\'' if matches!(token, b'{' | b'[' | b',' | b':') => quote = byte,
             b'{' | b'[' => depth += 1,
             b'}' | b']' => {
                 depth = depth.saturating_sub(1);
@@ -188,6 +195,9 @@ fn bracket_span(text: &str, start: usize) -> &str {
                 }
             }
             _ => {}
+        }
+        if !byte.is_ascii_whitespace() {
+            token = byte;
         }
     }
     rest
