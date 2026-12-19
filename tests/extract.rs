@@ -93,3 +93,21 @@ fn longer_backtick_fence_keeps_shorter_lines_inside_json_comments() {
         Some(&json!({"label":"Queue"}))
     );
 }
+
+#[test]
+fn unclosed_backtick_wrapper_keeps_complete_json_with_embedded_backticks() {
+    let schema = json!({"type": "object", "required": ["note", "id"]});
+    let raw = "Result:\n```json\n{\"note\": \"use ``` inline\", \"id\": 3}\n";
+    let (value, kinds) = expect_fixed(run(&schema, raw));
+    assert_eq!(value, json!({"note": "use ``` inline", "id": 3}));
+    assert_eq!(kinds, [FixKind::ExtractJson]);
+}
+
+#[test]
+fn inline_closing_backticks_still_extract_before_trailing_prose() {
+    let schema = json!({"type": "object"});
+    let raw = "Result:\n```json\n{\"id\": 3}``` done";
+    let (value, kinds) = expect_fixed(run(&schema, raw));
+    assert_eq!(value, json!({"id": 3}));
+    assert_eq!(kinds, [FixKind::ExtractJson]);
+}
