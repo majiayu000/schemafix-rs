@@ -105,6 +105,10 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
         Some(value) if value.fract() == 0.0 => format!("{value:.0}"),
         _ => number.to_string(),
     };
+    // Identical strict number spellings need no digit normalization.
+    if text == rendered {
+        return true;
+    }
     match (normalized_decimal(text), normalized_decimal(&rendered)) {
         (Some(original), Some(converted)) => original == converted,
         _ => false,
