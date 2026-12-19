@@ -48,3 +48,23 @@ fn keeps_string_when_schema_also_accepts_strings() {
         Outcome::Valid { .. }
     ));
 }
+
+#[test]
+fn accepts_a_leading_signature_on_stringified_json_documents() {
+    let inner = "\u{feff} {\"id\":7,\"label\":\"\u{feff}memo\"}";
+    let input = json!({"customer": inner}).to_string();
+    let out = run(&schema(), &input);
+    assert_eq!(
+        out.value(),
+        Some(&json!({"customer": {"id": 7, "label": "\u{feff}memo"}}))
+    );
+    assert_eq!(out.fixes().len(), 1);
+    assert_eq!(out.fixes()[0].kind, FixKind::ParseStringifiedJson);
+    assert_eq!(out.fixes()[0].before, Some(json!(inner)));
+
+    let bad_shape = json!({"customer": "\u{feff}[7]"});
+    assert_eq!(
+        expect_invalid_untouched(run(&schema(), &bad_shape.to_string())),
+        bad_shape
+    );
+}

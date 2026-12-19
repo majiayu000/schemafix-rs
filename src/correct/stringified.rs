@@ -19,6 +19,9 @@ pub(super) fn correct(
     if !wants_container || types.contains(&"string") {
         return;
     }
+    // Like top-level input, a stringified document may carry one UTF-8 signature.
+    // Strip it only for parsing; the original string remains in the audit.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // A different leading token cannot deserialize to an accepted container.
     // Avoid building a potentially large rejected value in that case.
     let first = text
