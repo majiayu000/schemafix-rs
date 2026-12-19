@@ -20,10 +20,13 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
         fixes.push(text_fix(FixKind::ExtractJson, raw, document));
         return Ok(value);
     }
-    let text = match tilde_fence(raw).or_else(|| embedded_json(raw)) {
-        Some(span) => {
+    let extracted = tilde_fence(raw)
+        .map(|span| (span, None))
+        .or_else(|| embedded_json(raw));
+    let text = match extracted {
+        Some((span, parsed)) => {
             fixes.push(text_fix(FixKind::ExtractJson, raw, span));
-            if let Ok(value) = serde_json::from_str(span) {
+            if let Some(value) = parsed.or_else(|| serde_json::from_str(span).ok()) {
                 return Ok(value);
             }
             span
@@ -96,8 +99,9 @@ fn tilde_fence(raw: &str) -> Option<&str> {
 /// The JSON-looking part of `raw` when it is wrapped in prose or a code
 /// fence: the body of the first fence, otherwise the first bracketed value
 /// (to the end of the text when it never closes, i.e. truncated output).
-/// `None` when there is nothing to cut away.
-fn embedded_json(raw: &str) -> Option<&str> {
+/// `None` when there is nothing to cut away. If removing leading comments
+/// reveals a complete JSON document, return its parsed value with the span.
+fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
     let trimmed = raw.trim();
     // A leading comment can contain sample JSON. Ignore consecutive
     // prefix comments before choosing the first *actual* document.
@@ -105,8 +109,10 @@ fn embedded_json(raw: &str) -> Option<&str> {
     while let Some(end) = comment_end(content, 0) {
         content = content[end..].trim_start();
     }
-    if content != trimmed && serde_json::from_str::<Value>(content).is_ok() {
-        return Some(content);
+    if content != trimmed
+        && let Ok(parsed) = serde_json::from_str(content)
+    {
+        return Some((content, Some(parsed)));
     }
     let bracket = content.find(['{', '[']);
     // A fence only counts when it opens before any JSON bracket, so a fence
@@ -116,7 +122,7 @@ fn embedded_json(raw: &str) -> Option<&str> {
         _ => bracket_span(content, bracket?),
     };
     let span = span.trim();
-    (!span.is_empty() && span != trimmed).then_some(span)
+    (!span.is_empty() && span != trimmed).then_some((span, None))
 }
 
 fn fence_body(fenced: &str) -> &str {
@@ -206,7 +212,9 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::embedded_json;
+    fn embedded_json(raw: &str) -> Option<&str> {
+        super::embedded_json(raw).map(|(span, _)| span)
+    }
 
     #[test]
     fn extracts_fence_body_after_prose() {
