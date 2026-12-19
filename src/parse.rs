@@ -119,15 +119,15 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
     let bracket = content.find(['{', '[']);
     // A fence only counts when it opens before any JSON bracket, so a fence
     // inside a string value is not mistaken for a wrapper.
-    let span = match content.find(FENCE) {
+    let (span, parsed) = match content.find(FENCE) {
         Some(open) if bracket.is_none_or(|b| open < b) => fence_body(&content[open..]),
-        _ => bracket_span(content, bracket?),
+        _ => (bracket_span(content, bracket?), None),
     };
     let span = span.trim();
-    (!span.is_empty() && span != trimmed).then_some((span, None))
+    (!span.is_empty() && span != trimmed).then_some((span, parsed))
 }
 
-fn fence_body(fenced: &str) -> &str {
+fn fence_body(fenced: &str) -> (&str, Option<Value>) {
     let width = fenced.bytes().take_while(|&b| b == b'`').count();
     let (marker, after_open) = fenced.split_at(width);
     // Skip the info string (e.g. `json`) up to the end of the fence line.
@@ -145,12 +145,20 @@ fn fence_body(fenced: &str) -> &str {
             && close.len() >= width
             && close.bytes().all(|b| b == b'`')
         {
-            return &body[..end];
+            return (&body[..end], None);
         }
         end += line.len();
     }
     // Preserve extraction for nonstandard inline wrappers.
-    body.find(marker).map_or(body, |close| &body[..close])
+    let Some(close) = body.find(marker) else {
+        return (body, None);
+    };
+    // Without a closing line, an inline marker may be data rather than
+    // the terminator. Prefer a complete JSON body over truncating it.
+    match serde_json::from_str(body) {
+        Ok(value) => (body, Some(value)),
+        Err(_) => (&body[..close], None),
+    }
 }
 
 /// From `start` up to the bracket that closes it, skipping brackets inside
