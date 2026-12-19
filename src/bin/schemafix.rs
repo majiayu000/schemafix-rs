@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use schemafix::{FixOptions, Fixer, Outcome};
+use schemafix::{FixOptions, Fixer, JsonPointer, Outcome, SchemaViolation};
 use serde_json::Value;
 
 const USAGE: &str = "usage: schemafix --schema <schema.json> [--drop-additional] [--no-defaults] \
@@ -52,14 +52,21 @@ fn run() -> Result<u8, String> {
     let schema_doc = schema_text.strip_prefix('\u{feff}').unwrap_or(&schema_text);
     let schema: Value = serde_json::from_str(schema_doc)
         .map_err(|err| format!("schema {} is not JSON: {err}", args.schema_path.display()))?;
+    let limit = args.opts.max_input_bytes;
     let fixer = Fixer::with_options(&schema, args.opts).map_err(|err| err.to_string())?;
-
-    let mut raw = String::new();
-    std::io::stdin()
-        .read_to_string(&mut raw)
-        .map_err(|err| format!("cannot read stdin: {err}"))?;
-
-    let outcome = fixer.fix(&raw);
+    let outcome = match read_input(std::io::stdin().lock(), limit)
+        .map_err(|err| format!("cannot read stdin: {err}"))?
+    {
+        Some(raw) => fixer.fix(&raw),
+        None => Outcome::Invalid {
+            value: None,
+            fixes: Vec::new(),
+            errors: vec![SchemaViolation {
+                path: JsonPointer::root(),
+                message: format!("input exceeds {} bytes", limit.expect("bounded input")),
+            }],
+        },
+    };
     if (!args.valid_only || !matches!(outcome, Outcome::Invalid { .. }))
         && let Some(value) = outcome.value()
     {
@@ -75,6 +82,29 @@ fn run() -> Result<u8, String> {
         Outcome::Valid { .. } => EXIT_VALID,
         Outcome::Fixed { .. } => EXIT_FIXED,
         Outcome::Invalid { .. } => EXIT_INVALID,
+    })
+}
+
+/// `None` means the input exceeds its configured byte budget.
+fn read_input(mut input: impl Read, limit: Option<usize>) -> std::io::Result<Option<String>> {
+    let Some(limit) = limit else {
+        let mut raw = String::new();
+        input.read_to_string(&mut raw)?;
+        return Ok(Some(raw));
+    };
+    let mut raw = Vec::new();
+    // The extra byte distinguishes exact-limit EOF from oversized input.
+    (&mut input)
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut raw)?;
+    if raw.len() > limit {
+        return Ok(None);
+    }
+    String::from_utf8(raw).map(Some).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "stream did not contain valid UTF-8",
+        )
     })
 }
 
@@ -111,4 +141,23 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
         opts,
         valid_only,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_input;
+    use std::io::Cursor;
+
+    #[test]
+    fn bounded_input_reads_at_most_one_byte_beyond_the_limit() {
+        let mut reader = Cursor::new(b"123456789");
+        assert_eq!(read_input(&mut reader, Some(4)).unwrap(), None);
+        assert_eq!(reader.position(), 5);
+        let mut reader = Cursor::new(b"1234");
+        assert_eq!(
+            read_input(&mut reader, Some(4)).unwrap().as_deref(),
+            Some("1234")
+        );
+        assert_eq!(reader.position(), 4);
+    }
 }
