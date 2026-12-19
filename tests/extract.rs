@@ -111,3 +111,19 @@ fn inline_closing_backticks_still_extract_before_trailing_prose() {
     assert_eq!(value, json!({"id": 3}));
     assert_eq!(kinds, [FixKind::ExtractJson]);
 }
+
+#[test]
+fn inline_closing_marker_after_embedded_backticks_keeps_the_document() {
+    let raw = "Result:\n```json\n{\"note\": \"use ``` inline\", \"n\": 3}``` Done.";
+    let out = run(&schema(), raw);
+    assert_eq!(
+        out.value(),
+        Some(&json!({"note": "use ``` inline", "n": 3}))
+    );
+    assert_eq!(out.fixes().len(), 1);
+    assert_eq!(out.fixes()[0].kind, FixKind::ExtractJson);
+    assert_eq!(
+        out.fixes()[0].after,
+        Some(json!(r#"{"note": "use ``` inline", "n": 3}"#))
+    );
+}
