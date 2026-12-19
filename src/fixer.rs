@@ -85,7 +85,13 @@ impl Fixer {
             // can have changed it since then (not earlier parsing fixes).
             let corrections = corrector.into_fixes();
             let unchanged = corrections.is_empty();
-            fixes.extend(corrections);
+            if fixes.is_empty() {
+                // A valid parse has no audit prefix to preserve; move the
+                // correction buffer instead of allocating a second one.
+                fixes = corrections;
+            } else {
+                fixes.extend(corrections);
+            }
             if unchanged || !self.validator.is_valid(&value) {
                 let errors = self.violations(&value);
                 return Outcome::Invalid {
