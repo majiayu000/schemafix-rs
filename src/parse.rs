@@ -153,12 +153,17 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>) {
     let Some(close) = body.find(marker) else {
         return (body, None);
     };
-    // Without a closing line, an inline marker may be data rather than
-    // the terminator. Prefer a complete JSON body over truncating it.
-    match serde_json::from_str(body) {
-        Ok(value) => (body, Some(value)),
-        Err(_) => (&body[..close], None),
+    // A marker in a JSON string does not end the wrapper. Parse one value
+    // and look for the closing marker only after that value.
+    let mut values = serde_json::Deserializer::from_str(body).into_iter::<Value>();
+    if let Some(Ok(value)) = values.next() {
+        let (span, rest) = body.split_at(values.byte_offset());
+        let rest = rest.trim_start_matches([' ', '\t', '\r', '\n']);
+        if rest.is_empty() || rest.starts_with(marker) {
+            return (span, Some(value));
+        }
     }
+    (&body[..close], None)
 }
 
 /// From `start` up to the bracket that closes it, skipping brackets inside
