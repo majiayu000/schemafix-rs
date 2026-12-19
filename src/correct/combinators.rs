@@ -106,14 +106,7 @@ fn correct_branches(
         if !check.is_valid(&candidate) {
             continue;
         }
-        if exactly_one
-            && checks
-                .iter()
-                .flatten()
-                .filter(|v| v.is_valid(&candidate))
-                .count()
-                != 1
-        {
+        if exactly_one && is_ambiguous(checks.iter().flatten().map(|v| v.is_valid(&candidate))) {
             continue;
         }
         *value = candidate;
@@ -164,4 +157,28 @@ fn standalone_in(
         return jsonschema::options().with_draft(draft).build(&schema).ok();
     }
     jsonschema::validator_for(&schema).ok()
+}
+
+// The candidate already passed its own branch, so only a second match can
+// disqualify it. Stop once ambiguity is established.
+fn is_ambiguous(matches: impl Iterator<Item = bool>) -> bool {
+    matches.filter(|matched| *matched).nth(1).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::is_ambiguous;
+
+    #[test]
+    fn ambiguity_stops_checking_after_second_match() {
+        let visits = Cell::new(0);
+        let matches = [true, false, true, false, true]
+            .into_iter()
+            .inspect(|_| visits.set(visits.get() + 1));
+        assert!(is_ambiguous(matches));
+        assert_eq!(visits.get(), 3);
+        assert!(!is_ambiguous([false, true, false].into_iter()));
+    }
 }
