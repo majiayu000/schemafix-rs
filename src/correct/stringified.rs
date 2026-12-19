@@ -14,6 +14,9 @@ pub(super) fn correct(
     let Some(text) = value.as_str() else {
         return;
     };
+    // A serialized document may carry one leading UTF-8 signature.
+    // Strip it only for parsing; retain the original text in the fix log.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // Only when the schema wants a container and does not accept the string as-is.
     let wants_container = types.contains(&"object") || types.contains(&"array");
     if !wants_container || types.contains(&"string") {
