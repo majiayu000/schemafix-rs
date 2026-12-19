@@ -44,12 +44,23 @@ fn decimal_to_whole_integer_does_not_allocate_normalized_digits() {
         assert_eq!(fix.before, Some(json!("3.000")));
         assert_eq!(fix.after, Some(json!(3)));
     }
-    let mixed = fixer.fix(r#"["0.0","-3.00","1.2e1","0.01e2","1.00000000000000000001"]"#);
+    let mixed = fixer.fix(r#"["0.0","-3.00","1.2e1","0.01e2","1.00000000000000000001","9.007199254740992e15","-9.007199254740992e15","9007199254740993.0","1e-100","-0.0"]"#);
     assert_eq!(
         mixed.value(),
-        Some(&json!([0, -3, 12, 1, "1.00000000000000000001"]))
+        Some(&json!([
+            0,
+            -3,
+            12,
+            1,
+            "1.00000000000000000001",
+            9007199254740992i64,
+            -9007199254740992i64,
+            "9007199254740993.0",
+            "1e-100",
+            0
+        ]))
     );
-    assert_eq!(mixed.fixes().len(), 4);
+    assert_eq!(mixed.fixes().len(), 7);
     eprintln!("whole decimals: {allocations} allocation requests");
-    assert!(allocations < 5200, "allocation requests: {allocations}");
+    assert!(allocations < 3600, "allocation requests: {allocations}");
 }

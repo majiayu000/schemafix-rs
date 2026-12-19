@@ -81,8 +81,13 @@ fn exact_whole_number(text: &str, number: &Number) -> Option<i64> {
     let integer = float as i64;
     // Compare against the integer we would emit, not the parsed Number,
     // which can retain the entire fractional spelling in downstream builds.
-    let original = normalized_decimal(text)?;
-    (Some(original) == normalized_decimal(&integer.to_string())).then_some(integer)
+    let (negative, digits, exponent) = normalized_decimal(text)?;
+    // The digits have no trailing zeros, so a negative exponent is fractional.
+    // Compare the exact magnitude without allocating a decimal rendering of
+    // the integer or losing precision through a second float conversion.
+    let scale = 10_u64.checked_pow(u32::try_from(exponent).ok()?)?;
+    let magnitude = digits.parse::<u64>().ok()?.checked_mul(scale)?;
+    (negative == (integer < 0) && magnitude == integer.unsigned_abs()).then_some(integer)
 }
 
 /// Whether converting `text` to `number` loses no precision.
