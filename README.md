@@ -78,7 +78,7 @@ stderr 输出每条 Fix 及失败时的 retry hint。
 | 0 | 原样通过 |
 | 1 | 修复后通过 |
 | 2 | 仍不符合 schema（或文本无法解析为 JSON） |
-| 3 | schema 文件读不到 / 不是 JSON / 编译失败、stdin 读失败、参数错误 |
+| 3 | schema 文件读不到 / 不是 JSON / 编译失败、stdin 读失败、stdout 写失败、参数错误 |
 
 ## 会做的纠正
 
