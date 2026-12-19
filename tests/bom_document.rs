@@ -35,3 +35,42 @@ fn only_the_transport_prefix_is_removed_and_schema_correction_still_runs() {
         [FixKind::ExtractJson, FixKind::StringToNumber]
     );
 }
+
+#[test]
+fn bom_followed_by_comments_keeps_the_actual_document_and_complete_audit() {
+    for (comment, value) in [
+        ("/* example [1] */\n", json!("A\u{feff}B [3]")),
+        (
+            "// sample {\"n\":1}\r\n# another sample [1]\r\n",
+            json!({"n":2}),
+        ),
+        ("/* sample [1] */ ", json!(false)),
+    ] {
+        let document = value.to_string();
+        let raw = format!("\u{feff}{comment}{document}");
+        let Outcome::Fixed {
+            value: found,
+            fixes,
+        } = run(&json!({}), &raw)
+        else {
+            panic!("expected complete JSON after transport prefix and comments");
+        };
+        assert_eq!(found, value);
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0].kind, FixKind::ExtractJson);
+        assert_eq!(fixes[0].before, Some(json!(raw)));
+        assert_eq!(fixes[0].after, Some(json!(document)));
+    }
+}
+
+#[test]
+fn bom_with_malformed_container_keeps_separate_extraction_and_repair_audit() {
+    let raw = "\u{feff}[1,]";
+    let out = run(&json!({}), raw);
+    assert_eq!(out.value(), Some(&json!([1])));
+    assert_eq!(out.fixes().len(), 2);
+    assert_eq!(out.fixes()[0].kind, FixKind::ExtractJson);
+    assert_eq!(out.fixes()[0].before, Some(json!(raw)));
+    assert_eq!(out.fixes()[0].after, Some(json!("[1,]")));
+    assert_eq!(out.fixes()[1].kind, FixKind::SyntaxRepair);
+}

@@ -103,13 +103,15 @@ fn tilde_fence(raw: &str) -> Option<&str> {
 /// reveals a complete JSON document, return its parsed value with the span.
 fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
     let trimmed = raw.trim();
+    // Ignore the transport signature before recognizing leading comments.
+    let document = raw.strip_prefix('\u{feff}').map_or(trimmed, str::trim);
     // A leading comment can contain sample JSON. Ignore consecutive
     // prefix comments before choosing the first *actual* document.
-    let mut content = trimmed;
+    let mut content = document;
     while let Some(end) = comment_end(content, 0) {
         content = content[end..].trim_start();
     }
-    if content != trimmed
+    if content != document
         && let Ok(parsed) = serde_json::from_str(content)
     {
         return Some((content, Some(parsed)));
