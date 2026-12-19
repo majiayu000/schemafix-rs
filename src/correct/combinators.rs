@@ -96,6 +96,10 @@ fn correct_branches(
         let Some(check) = check else {
             continue;
         };
+        // A false schema cannot accept any corrected value.
+        if branch == &Value::Bool(false) {
+            continue;
+        }
         let mut candidate = value.clone();
         let mut trial = c.trial();
         trial.correct(&mut candidate, branch, path);
