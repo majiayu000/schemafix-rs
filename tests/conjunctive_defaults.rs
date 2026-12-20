@@ -85,3 +85,14 @@ fn leave_reference_siblings_and_absent_optional_parents_alone() {
     assert_eq!(out.value(), Some(&json!({"n":2})));
     assert_eq!(out.fixes().len(), 1);
 }
+
+#[test]
+fn identical_conjunctive_property_definitions_supply_one_default() {
+    let property = json!({"properties":{"k":{"type":"integer","default":1}}});
+    let schema = json!({"required":["k"], "allOf":[property, property]});
+    let out = run(&schema, "{}");
+    assert!(matches!(out, Outcome::Fixed { .. }), "{out:?}");
+    assert_eq!(out.value(), Some(&json!({"k":1})));
+    assert_eq!(out.fixes().len(), 1);
+    assert_eq!(out.fixes()[0].kind, FixKind::FillDefault);
+}

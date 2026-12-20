@@ -101,7 +101,7 @@ fn fill_conjunctive_defaults(
             let Some(property) = declarations.next() else {
                 continue;
             };
-            if declarations.next().is_some() || property.get("$ref").is_some() {
+            if declarations.any(|other| other != property) || property.get("$ref").is_some() {
                 continue;
             }
             if let Some(default) = property.get("default") {
