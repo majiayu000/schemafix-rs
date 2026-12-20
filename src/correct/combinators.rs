@@ -96,8 +96,16 @@ fn correct_branches(
         let Some(check) = check else {
             continue;
         };
-        // A false schema cannot accept any corrected value.
-        if branch == &Value::Bool(false) {
+        // This branch already rejected the original. A false schema or
+        // constant with only annotations has no correction to try.
+        if branch == &Value::Bool(false)
+            || branch.as_object().is_some_and(|keywords| {
+                keywords.contains_key("const")
+                    && keywords
+                        .keys()
+                        .all(|key| key == "const" || super::is_annotation(key))
+            })
+        {
             continue;
         }
         let mut candidate = value.clone();
