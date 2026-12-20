@@ -139,3 +139,20 @@ fn non_compiling_schema_diagnostic_names_its_source_file() {
     );
     assert!(stderr.contains("12"), "{stderr}");
 }
+
+#[test]
+fn missing_and_empty_schema_paths_are_usage_errors() {
+    for args in [&["--schema"][..], &["--schema", ""]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr).trim_end(),
+            "schemafix: --schema needs a path"
+        );
+    }
+}
