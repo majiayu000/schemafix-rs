@@ -135,6 +135,9 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
             "--no-defaults" => opts.fill_defaults = false,
             "--valid-only" => valid_only = true,
             "--max-input-bytes" => {
+                if opts.max_input_bytes.is_some() {
+                    return Err("--max-input-bytes may only be specified once".into());
+                }
                 let text = argv.next().ok_or("--max-input-bytes needs a number")?;
                 let text = text
                     .to_str()

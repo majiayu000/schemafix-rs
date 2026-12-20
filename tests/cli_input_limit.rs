@@ -41,3 +41,25 @@ fn cli_byte_limit_precedes_utf8_decoding_only_when_oversized() {
 
     std::fs::remove_file(schema).unwrap();
 }
+
+#[test]
+fn cli_rejects_repeated_byte_limits_before_opening_schema() {
+    let schema = std::env::temp_dir().join(format!(
+        "schemafix-missing-budget-{}.json",
+        std::process::id()
+    ));
+    assert!(!schema.exists());
+    let output = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+        .arg("--schema")
+        .arg(&schema)
+        .args(["--max-input-bytes", "0", "--max-input-bytes", "10"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap().trim_end(),
+        "schemafix: --max-input-bytes may only be specified once"
+    );
+}
