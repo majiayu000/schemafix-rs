@@ -18,7 +18,12 @@ impl JsonPointer {
 
     /// Return a pointer to a child property or array index.
     pub fn child(&self, token: impl fmt::Display) -> Self {
-        self.child_key(&token.to_string())
+        let mut pointer = String::with_capacity(self.0.len() + 1 + 24);
+        pointer.push_str(&self.0);
+        pointer.push('/');
+        write!(TokenWriter(&mut pointer), "{token}")
+            .expect("formatting a JSON Pointer token failed");
+        Self(pointer)
     }
 
     /// Append an already borrowed property name without formatting a temporary string.
@@ -56,6 +61,22 @@ impl JsonPointer {
     /// The pointer text, e.g. `/items/0/name`.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// Escape only the freshly formatted token, never its already encoded parent.
+struct TokenWriter<'a>(&'a mut String);
+
+impl fmt::Write for TokenWriter<'_> {
+    fn write_str(&mut self, token: &str) -> fmt::Result {
+        let mut start = 0;
+        for (index, reserved) in token.match_indices(['~', '/']) {
+            self.0.push_str(&token[start..index]);
+            self.0.push_str(if reserved == "~" { "~0" } else { "~1" });
+            start = index + 1;
+        }
+        self.0.push_str(&token[start..]);
+        Ok(())
     }
 }
 
