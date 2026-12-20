@@ -156,3 +156,27 @@ fn missing_and_empty_schema_paths_are_usage_errors() {
         );
     }
 }
+
+#[test]
+fn schema_flag_reports_missing_value_before_another_option() {
+    for option in [
+        "--valid-only",
+        "--no-defaults",
+        "--max-input-bytes",
+        "--help",
+        "-h",
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+            .args(["--schema", option])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("--schema needs a path"),
+            "{option}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
