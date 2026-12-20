@@ -99,3 +99,21 @@ fn repeated_fixture_names_keep_independent_contents() {
         assert_eq!(out.status.code(), Some(code));
     }
 }
+
+#[test]
+fn repeated_schema_is_a_usage_error_before_opening_either_file() {
+    let schema = schema_file("duplicate.json", r#"{}"#);
+    let out = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+        .args(["--schema", "/nonexistent/first-schema.json", "--schema"])
+        .arg(schema)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("--schema may only be specified once"),
+        "unexpected diagnostic: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+}
