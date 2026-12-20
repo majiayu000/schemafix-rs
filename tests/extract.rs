@@ -127,3 +127,16 @@ fn inline_closing_marker_after_embedded_backticks_keeps_the_document() {
         Some(json!(r#"{"note": "use ``` inline", "n": 3}"#))
     );
 }
+
+#[test]
+fn inline_fence_before_later_prose_lines_keeps_the_document() {
+    let raw = "Result: ```{\"note\": \"literal ```\", \"id\": 3}```\r\nExample: [9]";
+    let out = run(&json!({"type": "object"}), raw);
+    assert_eq!(out.value(), Some(&json!({"note":"literal ```","id":3})));
+    assert_eq!(out.fixes().len(), 1);
+    assert_eq!(out.fixes()[0].kind, FixKind::ExtractJson);
+    assert_eq!(
+        out.fixes()[0].after,
+        Some(json!(r#"{"note": "literal ```", "id": 3}"#))
+    );
+}
