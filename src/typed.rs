@@ -34,7 +34,15 @@ impl fmt::Display for FixError {
     }
 }
 
-impl std::error::Error for FixError {}
+impl std::error::Error for FixError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Schema(error) => Some(error),
+            Self::Deserialize(error) => Some(error),
+            Self::Invalid(_) => None,
+        }
+    }
+}
 
 /// Repair, correct and validate `raw` against `T`'s schema, then deserialize.
 pub fn parse<T: DeserializeOwned + JsonSchema>(raw: &str) -> Result<(T, Vec<Fix>), FixError> {
