@@ -117,6 +117,9 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
         match arg.to_str().ok_or("option is not valid UTF-8")? {
             "-h" | "--help" => return Ok(None),
             "--schema" => {
+                if schema_path.is_some() {
+                    return Err("--schema may only be specified once".into());
+                }
                 schema_path = Some(PathBuf::from(argv.next().ok_or("--schema needs a path")?))
             }
             "--drop-additional" => opts.drop_additional_properties = true,
