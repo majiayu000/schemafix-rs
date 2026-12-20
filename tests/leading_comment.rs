@@ -43,3 +43,20 @@ fn preserve_actual_data_and_do_not_strip_inline_prose() {
     assert_eq!(value, json!({"n":2}));
     assert_eq!(kinds, [FixKind::ExtractJson]);
 }
+
+#[test]
+fn leading_line_comments_allow_bare_cr_and_crlf() {
+    for (comment, ending) in [
+        ("// example [1]", "\r"),
+        ("# example [1]", "\r"),
+        ("// example [1]", "\r\n"),
+        ("# example [1]", "\n"),
+    ] {
+        let raw = format!("{comment}{ending}[2]");
+        let out = run(&json!({}), &raw);
+        assert_eq!(out.value(), Some(&json!([2])), "{raw:?}");
+        assert_eq!(out.fixes().len(), 1);
+        assert_eq!(out.fixes()[0].kind, FixKind::ExtractJson);
+        assert_eq!(out.fixes()[0].after, Some(json!("[2]")));
+    }
+}

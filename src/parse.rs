@@ -229,7 +229,7 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
     if let Some(body) = tail.strip_prefix("/*") {
         Some(body.find("*/").map_or(text.len(), |n| index + n + 4))
     } else if tail.starts_with("//") || tail.starts_with('#') {
-        Some(tail.find('\n').map_or(text.len(), |n| index + n))
+        Some(tail.find(['\r', '\n']).map_or(text.len(), |n| index + n))
     } else {
         None
     }
