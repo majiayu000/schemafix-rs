@@ -41,3 +41,36 @@ fn writing_the_problems_propagates_formatter_errors() {
     let error = parse::<u8>("false").unwrap_err();
     assert!(write!(RejectProblems, "{error}").is_err());
 }
+
+#[test]
+fn typed_errors_expose_their_wrapped_causes() {
+    use std::error::Error;
+
+    let serde_error = serde_json::from_str::<u8>("false").unwrap_err();
+    let expected = serde_error.to_string();
+    let error = FixError::Deserialize(serde_error);
+    assert_eq!(
+        error
+            .source()
+            .and_then(|cause| cause.downcast_ref::<serde_json::Error>())
+            .map(ToString::to_string),
+        Some(expected)
+    );
+
+    let schema_error = match schemafix::Fixer::new(&json!({"type": 3})) {
+        Err(error) => error,
+        Ok(_) => panic!("invalid schema compiled"),
+    };
+    let expected = schema_error.to_string();
+    let error = FixError::Schema(schema_error);
+    assert_eq!(
+        error
+            .source()
+            .and_then(|cause| cause.downcast_ref::<schemafix::SchemaError>())
+            .map(ToString::to_string),
+        Some(expected)
+    );
+
+    let invalid = parse::<u8>("false").unwrap_err();
+    assert!(invalid.source().is_none());
+}
