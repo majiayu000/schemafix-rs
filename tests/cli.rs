@@ -117,3 +117,25 @@ fn repeated_schema_is_a_usage_error_before_opening_either_file() {
     assert_eq!(out.status.code(), Some(3));
     assert!(out.stdout.is_empty());
 }
+
+#[test]
+fn non_compiling_schema_diagnostic_names_its_source_file() {
+    let bad = schema_file("invalid-keyword.json", r#"{"type": 12}"#);
+    let out = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+        .arg("--schema")
+        .arg(&bad)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.starts_with(&format!(
+            "schemafix: cannot compile schema {}: ",
+            bad.display()
+        )),
+        "{stderr}"
+    );
+    assert!(stderr.contains("12"), "{stderr}");
+}
