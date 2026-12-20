@@ -53,7 +53,12 @@ fn run() -> Result<u8, String> {
     let schema: Value = serde_json::from_str(schema_doc)
         .map_err(|err| format!("schema {} is not JSON: {err}", args.schema_path.display()))?;
     let limit = args.opts.max_input_bytes;
-    let fixer = Fixer::with_options(&schema, args.opts).map_err(|err| err.to_string())?;
+    let fixer = Fixer::with_options(&schema, args.opts).map_err(|err| {
+        format!(
+            "cannot compile schema {}: {err}",
+            args.schema_path.display()
+        )
+    })?;
     let outcome = match read_input(std::io::stdin().lock(), limit)
         .map_err(|err| format!("cannot read stdin: {err}"))?
     {
