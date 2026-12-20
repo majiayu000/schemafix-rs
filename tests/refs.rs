@@ -65,3 +65,32 @@ fn rejects_remote_ref_schema() {
     let schema = json!({"$ref": "https://example.com/schema.json"});
     assert!(schemafix::Fixer::new(&schema).is_err());
 }
+
+#[test]
+fn draft7_repair_preserves_valid_label_behind_ref() {
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {"Label": {"type": "string"}},
+        "properties": {
+            "label": {"$ref": "#/definitions/Label", "type": "integer"},
+            "count": {"type": "integer"}
+        }
+    });
+    let out = run(&schema, r#"{"label":"7","count":"2"}"#);
+    assert!(matches!(&out, schemafix::Outcome::Fixed { .. }));
+    assert_eq!(out.value(), Some(&json!({"label":"7","count":2})));
+    assert_eq!(out.fixes().len(), 1);
+    assert_eq!(out.fixes()[0].path.as_str(), "/count");
+}
+
+#[test]
+fn draft2020_still_repairs_against_ref_siblings() {
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {"Open": {}},
+        "$ref": "#/$defs/Open",
+        "type": "integer"
+    });
+    let (value, _) = expect_fixed(run(&schema, r#""7""#));
+    assert_eq!(value, json!(7));
+}
