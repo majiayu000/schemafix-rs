@@ -152,3 +152,19 @@ fn has_declared_type(value: &Value, types: &[&str]) -> bool {
         _ => false,
     })
 }
+
+/// Keep schema resources and any unknown keywords on the regular correction path.
+fn annotations_only(keywords: &serde_json::Map<String, Value>) -> bool {
+    keywords.keys().all(|keyword| {
+        matches!(
+            keyword.as_str(),
+            "title"
+                | "description"
+                | "default"
+                | "examples"
+                | "deprecated"
+                | "readOnly"
+                | "writeOnly"
+        )
+    })
+}

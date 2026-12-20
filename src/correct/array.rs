@@ -55,20 +55,7 @@ pub(super) fn correct(
     let Some(items_keywords) = items_schema.as_object() else {
         return;
     };
-    // Pure annotations never drive item correction. Keep schema resources and
-    // any unknown keywords on the regular path; validation is unchanged.
-    if items_keywords.keys().all(|keyword| {
-        matches!(
-            keyword.as_str(),
-            "title"
-                | "description"
-                | "default"
-                | "examples"
-                | "deprecated"
-                | "readOnly"
-                | "writeOnly"
-        )
-    }) {
+    if super::annotations_only(items_keywords) {
         return;
     }
     // In 2020-12, `items` applies only after this schema object's

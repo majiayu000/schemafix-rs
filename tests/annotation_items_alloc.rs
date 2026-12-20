@@ -60,3 +60,34 @@ fn array_item_annotations_do_not_allocate_element_paths() {
     let mixed = Fixer::new(&json!({"items":{"description":"A number","type":"integer"}})).unwrap();
     assert_eq!(mixed.fix(r#"["7"]"#).value(), Some(&json!([7])));
 }
+
+#[test]
+fn object_property_annotations_do_not_allocate_property_paths() {
+    let input = json!({"setting":"7","extra":"9","count":"7"}).to_string();
+    let schema = |child| {
+        json!({
+            "properties":{"setting":child,"count":{"type":"integer"}},
+            "additionalProperties":child
+        })
+    };
+    let empty = Fixer::new(&schema(json!({}))).unwrap();
+    let annotations = Fixer::new(&schema(json!({
+        "title":"Example", "default":0, "description":"Keep the input"
+    })))
+    .unwrap();
+    let (before, baseline) = measured(&empty, &input);
+    let (after, actual) = measured(&annotations, &input);
+    assert_eq!(after.value(), before.value());
+    assert_eq!(after.fixes(), before.fixes());
+    assert_eq!(
+        after.value(),
+        Some(&json!({"setting":"7","extra":"9","count":7}))
+    );
+    eprintln!("object annotation allocations: {actual}; empty control: {baseline}");
+    assert_eq!(actual, baseline);
+    let mixed = Fixer::new(&schema(json!({"description":"A number","type":"integer"}))).unwrap();
+    assert_eq!(
+        mixed.fix(&input).value(),
+        Some(&json!({"setting":7,"extra":9,"count":7}))
+    );
+}
