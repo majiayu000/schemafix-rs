@@ -125,7 +125,11 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                 if schema_path.is_some() {
                     return Err("--schema may only be specified once".into());
                 }
-                schema_path = Some(PathBuf::from(argv.next().ok_or("--schema needs a path")?))
+                let path = argv.next().ok_or("--schema needs a path")?;
+                if path.is_empty() {
+                    return Err("--schema needs a path".into());
+                }
+                schema_path = Some(PathBuf::from(path));
             }
             "--drop-additional" => opts.drop_additional_properties = true,
             "--no-defaults" => opts.fill_defaults = false,
