@@ -132,9 +132,19 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>) {
     let (marker, after_open) = fenced.split_at(width);
     // Skip the info string (e.g. `json`) up to the end of the fence line.
     let endings = ['\r', '\n'];
-    let body = after_open
-        .find(endings)
-        .map_or(after_open, |eol| &after_open[eol + 1..]);
+    let body = if let Some((first, rest)) = after_open.split_once(endings) {
+        // An inline wrapper can be followed by prose on later lines.
+        // Only keep the first line if it contains a complete JSON value
+        // immediately followed by the matching closing marker.
+        if first.contains(marker)
+            && let Some((span, value)) = strict_fenced_value(first, marker, false)
+        {
+            return (span, Some(value));
+        }
+        rest
+    } else {
+        after_open
+    };
     // Prefer a Markdown closing fence on its own line. An inline run of
     // backticks may belong to a JSON string rather than close the wrapper.
     let mut end = 0;
@@ -155,15 +165,24 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>) {
     };
     // A marker in a JSON string does not end the wrapper. Parse one value
     // and look for the closing marker only after that value.
+    strict_fenced_value(body, marker, true)
+        .map_or((&body[..close], None), |(span, value)| (span, Some(value)))
+}
+
+fn strict_fenced_value<'a>(
+    body: &'a str,
+    marker: &str,
+    allow_unclosed: bool,
+) -> Option<(&'a str, Value)> {
     let mut values = serde_json::Deserializer::from_str(body).into_iter::<Value>();
     if let Some(Ok(value)) = values.next() {
         let (span, rest) = body.split_at(values.byte_offset());
         let rest = rest.trim_start_matches([' ', '\t', '\r', '\n']);
-        if rest.is_empty() || rest.starts_with(marker) {
-            return (span, Some(value));
+        if (allow_unclosed && rest.is_empty()) || rest.starts_with(marker) {
+            return Some((span, value));
         }
     }
-    (&body[..close], None)
+    None
 }
 
 /// From `start` up to the bracket that closes it, skipping brackets inside
