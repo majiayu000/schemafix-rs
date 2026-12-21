@@ -74,26 +74,29 @@ fn correct_branches(
     // Most unions have only a few branches. Cache their validators without
     // allocating a list on every value while preserving branch order.
     let mut short = [None; 4];
-    let large;
-    let checks = if branches.len() <= short.len() {
+    let inline = branches.len() <= short.len();
+    if inline {
         for (slot, branch) in short.iter_mut().zip(branches) {
             *slot = c.resources.branches.get(branch);
         }
-        &short[..branches.len()]
-    } else {
-        large = branches
-            .iter()
-            .map(|branch| c.resources.branches.get(branch))
-            .collect::<Vec<_>>();
-        &large
+    }
+    // Wide unions use borrowed lookups instead of allocating a scratch Vec
+    // for each item. Small unions retain their inline lookup cache.
+    let validator = |index: usize| {
+        if inline {
+            short[index]
+        } else {
+            c.resources.branches.get(&branches[index])
+        }
     };
+    let checks = || (0..branches.len()).filter_map(validator);
     // Any branch that already accepts the value means there is nothing to fix;
     // several accepting branches of a oneOf is an ambiguity left to validation.
-    if checks.iter().flatten().any(|check| check.is_valid(value)) {
+    if checks().any(|check| check.is_valid(value)) {
         return;
     }
-    for (branch, check) in branches.iter().zip(checks) {
-        let Some(check) = check else {
+    for (index, branch) in branches.iter().enumerate() {
+        let Some(check) = validator(index) else {
             continue;
         };
         // This branch already rejected the original. A false schema or
@@ -114,7 +117,7 @@ fn correct_branches(
         if !check.is_valid(&candidate) {
             continue;
         }
-        if exactly_one && is_ambiguous(checks.iter().flatten().map(|v| v.is_valid(&candidate))) {
+        if exactly_one && is_ambiguous(checks().map(|v| v.is_valid(&candidate))) {
             continue;
         }
         *value = candidate;
