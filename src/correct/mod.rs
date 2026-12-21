@@ -78,6 +78,15 @@ impl<'a> Corrector<'a> {
             let base = self.resources.reference_base(self.root, schema);
             self.correct_at_depth(value, target, path, ref_depth + 1, base);
         }
+        // Match validation semantics in drafts where a reference replaces
+        // its schema object instead of applying alongside other keywords.
+        if matches!(
+            self.draft,
+            jsonschema::Draft::Draft4 | jsonschema::Draft::Draft6 | jsonschema::Draft::Draft7
+        ) && schema.get("$ref").is_some()
+        {
+            return;
+        }
         // Avoid allocating a type list on each visit for ordinary unions.
         // JSON Schema defines seven distinct named types.
         let mut short = [""; 7];
