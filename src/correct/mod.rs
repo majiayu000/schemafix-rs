@@ -116,16 +116,16 @@ impl<'a> Corrector<'a> {
     }
 
     fn reference_target(&mut self, schema: &Value) -> Option<&'a Value> {
-        let fragment = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
+        let fragment = refs::local_fragment(schema)?;
         if fragment.is_empty() || fragment.starts_with('/') {
-            return refs::target(self.root, schema);
+            return self.root.pointer(&fragment);
         }
         // A named lookup walks the resource. Reuse its result when the same
         // item schema is applied to every element of an array.
         *self
             .anchors
             .entry(std::ptr::from_ref(schema) as usize)
-            .or_insert_with(|| refs::static_anchor(self.root, fragment, self.draft))
+            .or_insert_with(|| refs::static_anchor(self.root, &fragment, self.draft))
     }
 
     fn record(&mut self, fix: Fix) {

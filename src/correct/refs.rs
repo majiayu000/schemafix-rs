@@ -1,7 +1,7 @@
 //! Local `$ref` resolution (`#`, `#/$defs/...`, `#/definitions/...`).
 //! Remote references are not resolved.
 
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 use jsonschema::Draft;
 use serde_json::Value;
@@ -66,18 +66,33 @@ fn starts_resource(draft: Draft, node: &Value) -> bool {
         .is_some_and(|id| !id.is_empty())
 }
 
-/// Resolve a fragment against the resource's declared or default draft.
-pub(super) fn target<'a>(root: &'a Value, schema: &Value) -> Option<&'a Value> {
-    target_in(root, schema, Draft::default())
+/// Decode the URI fragment before interpreting JSON Pointer escapes.
+pub(super) fn local_fragment(schema: &Value) -> Option<Cow<'_, str>> {
+    let fragment = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
+    if !fragment.as_bytes().contains(&b'%') {
+        return Some(Cow::Borrowed(fragment));
+    }
+    let mut bytes = fragment.bytes();
+    let mut decoded = Vec::with_capacity(fragment.len());
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let high = char::from(bytes.next()?).to_digit(16)?;
+            let low = char::from(bytes.next()?).to_digit(16)?;
+            decoded.push((high * 16 + low) as u8);
+        } else {
+            decoded.push(byte);
+        }
+    }
+    String::from_utf8(decoded).ok().map(Cow::Owned)
 }
 
 /// Embedded resources can inherit a non-default dialect from an ancestor.
 fn target_in<'a>(root: &'a Value, schema: &Value, draft: Draft) -> Option<&'a Value> {
-    let fragment = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
+    let fragment = local_fragment(schema)?;
     if fragment.is_empty() || fragment.starts_with('/') {
-        return root.pointer(fragment);
+        return root.pointer(&fragment);
     }
-    static_anchor(root, fragment, draft.detect(root))
+    static_anchor(root, &fragment, draft.detect(root))
 }
 
 pub(super) fn static_anchor<'a>(root: &'a Value, name: &str, draft: Draft) -> Option<&'a Value> {
@@ -114,11 +129,7 @@ fn containing_resource<'a>(
     schema: &Value,
     is_resource: impl Fn(&Value) -> bool,
 ) -> &'a Value {
-    let Some(pointer) = schema
-        .get("$ref")
-        .and_then(Value::as_str)
-        .and_then(|s| s.strip_prefix('#'))
-    else {
+    let Some(pointer) = local_fragment(schema).filter(|p| p.starts_with('/')) else {
         return root;
     };
     pointer
