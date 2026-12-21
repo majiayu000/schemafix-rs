@@ -14,6 +14,7 @@ const USAGE: &str = "usage: schemafix --schema <schema.json> [--drop-additional]
 [--max-input-bytes <n>] [--valid-only] < input
 
 Reads LLM output on stdin and writes any resulting JSON on stdout.
+Use --schema=<path> to pass a path that looks like an option.
 Use --valid-only to omit JSON that still fails schema validation.
 Fixes and retry hints stay on stderr.
 
@@ -139,6 +140,16 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                         )
                     )
                 {
+                    return Err("--schema needs a path".into());
+                }
+                schema_path = Some(PathBuf::from(path));
+            }
+            option if option.starts_with("--schema=") => {
+                if schema_path.is_some() {
+                    return Err("--schema may only be specified once".into());
+                }
+                let path = &option["--schema=".len()..];
+                if path.is_empty() {
                     return Err("--schema needs a path".into());
                 }
                 schema_path = Some(PathBuf::from(path));
