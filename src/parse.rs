@@ -123,18 +123,26 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
     {
         return Some((content, Some(parsed)));
     }
-    let bracket = content.find(['{', '[']);
-    // A fence only counts when it opens before any JSON bracket, so a fence
-    // inside a string value is not mistaken for a wrapper.
-    let (span, parsed) = match content.find(FENCE) {
-        Some(open) if bracket.is_none_or(|b| open < b) => fence_body(&content[open..]),
-        _ => (bracket_span(content, bracket?), None),
-    };
-    let span = span.trim();
-    (!span.is_empty() && span != trimmed).then_some((span, parsed))
+    loop {
+        let bracket = content.find(['{', '[']);
+        // A fence only counts if it opens before the first JSON bracket.
+        let (span, parsed) = match content.find(FENCE) {
+            Some(open) if bracket.is_none_or(|b| open < b) => {
+                let (span, parsed, next) = fence_body(&content[open..]);
+                if let Some(next) = next {
+                    content = next;
+                    continue;
+                }
+                (span, parsed)
+            }
+            _ => (bracket_span(content, bracket?), None),
+        };
+        let span = span.trim();
+        return (!span.is_empty() && span != trimmed).then_some((span, parsed));
+    }
 }
 
-fn fence_body(fenced: &str) -> (&str, Option<Value>) {
+fn fence_body(fenced: &str) -> (&str, Option<Value>, Option<&str>) {
     let width = fenced.bytes().take_while(|&b| b == b'`').count();
     let (marker, after_open) = fenced.split_at(width);
     // Skip the info string (e.g. `json`) up to the end of the fence line.
@@ -146,7 +154,7 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>) {
         if first.contains(marker)
             && let Some((span, value)) = strict_fenced_value(first, marker, false)
         {
-            return (span, Some(value));
+            return (span, Some(value), None);
         }
         rest
     } else {
@@ -162,18 +170,21 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>) {
             && close.len() >= width
             && close.bytes().all(|b| b == b'`')
         {
-            return (&body[..end], None);
+            let span = &body[..end];
+            let next = span.trim().is_empty().then(|| &body[end + line.len()..]);
+            return (span, None, next);
         }
         end += line.len();
     }
     // Preserve extraction for nonstandard inline wrappers.
     let Some(close) = body.find(marker) else {
-        return (body, None);
+        return (body, None, None);
     };
     // A marker in a JSON string does not end the wrapper. Parse one value
     // and look for the closing marker only after that value.
-    strict_fenced_value(body, marker, true)
-        .map_or((&body[..close], None), |(span, value)| (span, Some(value)))
+    strict_fenced_value(body, marker, true).map_or((&body[..close], None, None), |(span, value)| {
+        (span, Some(value), None)
+    })
 }
 
 fn strict_fenced_value<'a>(
