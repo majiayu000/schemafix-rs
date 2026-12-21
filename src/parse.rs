@@ -130,6 +130,11 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
             Some(open) if bracket.is_none_or(|b| open < b) => {
                 let (span, parsed, next) = fence_body(&content[open..]);
                 if let Some(next) = next {
+                    // The earlier backtick fence was empty. A subsequent
+                    // tilde fence can now be the first actual document.
+                    if let Some(span) = tilde_fence(next) {
+                        return Some((span, None));
+                    }
                     content = next;
                     continue;
                 }
