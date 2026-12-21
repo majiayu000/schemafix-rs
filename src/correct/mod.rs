@@ -27,7 +27,7 @@ pub(crate) struct Corrector<'a> {
     opts: &'a FixOptions,
     resources: &'a Resources,
     draft: jsonschema::Draft,
-    anchors: HashMap<usize, Option<&'a Value>>,
+    reference_cache: HashMap<usize, Option<&'a Value>>,
     fixes: Vec<Fix>,
 }
 
@@ -38,7 +38,7 @@ impl<'a> Corrector<'a> {
             opts,
             resources,
             draft: resources.draft(root).expect("compiled schema resource"),
-            anchors: HashMap::new(),
+            reference_cache: HashMap::new(),
             fixes: Vec::new(),
         }
     }
@@ -125,16 +125,23 @@ impl<'a> Corrector<'a> {
     }
 
     fn reference_target(&mut self, schema: &Value) -> Option<&'a Value> {
-        let fragment = refs::local_fragment(schema)?;
-        if fragment.is_empty() || fragment.starts_with('/') {
-            return self.root.pointer(&fragment);
+        let raw = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
+        if !raw.as_bytes().contains(&b'%') && (raw.is_empty() || raw.starts_with('/')) {
+            return self.root.pointer(raw);
         }
-        // A named lookup walks the resource. Reuse its result when the same
-        // item schema is applied to every element of an array.
+        // Encoded fragments allocate on decoding, and a named lookup walks the
+        // resource. Reuse either result when this schema visits repeated items.
         *self
-            .anchors
+            .reference_cache
             .entry(std::ptr::from_ref(schema) as usize)
-            .or_insert_with(|| refs::static_anchor(self.root, &fragment, self.draft))
+            .or_insert_with(|| {
+                let fragment = refs::local_fragment(schema)?;
+                if fragment.is_empty() || fragment.starts_with('/') {
+                    self.root.pointer(&fragment)
+                } else {
+                    refs::static_anchor(self.root, &fragment, self.draft)
+                }
+            })
     }
 
     fn record(&mut self, fix: Fix) {
