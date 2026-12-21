@@ -2,7 +2,7 @@
 //!
 //! Exit codes: 0 valid as-is, 1 fixed, 2 still invalid, 3 input/schema/usage error.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -126,6 +126,21 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
     let mut opts = FixOptions::default();
     let mut valid_only = false;
     while let Some(arg) = argv.next() {
+        // The ASCII separator is an encoded-string boundary even when the
+        // path itself is not valid UTF-8.
+        if let Some(path) = arg.as_encoded_bytes().strip_prefix(b"--schema=") {
+            if schema_path.is_some() {
+                return Err("--schema may only be specified once".into());
+            }
+            if path.is_empty() {
+                return Err("--schema needs a path".into());
+            }
+            // SAFETY: path is from this OsStr on this target and was
+            // split immediately after an ASCII (UTF-8) substring.
+            let path = unsafe { OsStr::from_encoded_bytes_unchecked(path) };
+            schema_path = Some(PathBuf::from(path));
+            continue;
+        }
         match arg.to_str().ok_or("option is not valid UTF-8")? {
             "-h" | "--help" => return Ok(None),
             "--schema" => {
@@ -149,16 +164,6 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                         )
                     )
                 {
-                    return Err("--schema needs a path".into());
-                }
-                schema_path = Some(PathBuf::from(path));
-            }
-            option if option.starts_with("--schema=") => {
-                if schema_path.is_some() {
-                    return Err("--schema may only be specified once".into());
-                }
-                let path = &option["--schema=".len()..];
-                if path.is_empty() {
                     return Err("--schema needs a path".into());
                 }
                 schema_path = Some(PathBuf::from(path));
