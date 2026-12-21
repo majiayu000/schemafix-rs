@@ -74,6 +74,7 @@ fn tilde_fence(raw: &str) -> Option<&str> {
         if line.len() - marker.len() <= 3 && marker.starts_with("~~~") {
             let width = marker.len() - marker.trim_start_matches('~').len();
             let mut end = 0;
+            let mut after_close = None;
             for line in tail.split_inclusive(endings) {
                 let trimmed = line.trim_start_matches(' ');
                 let close = trimmed.trim_end_matches([' ', '\t', '\r', '\n']);
@@ -81,12 +82,18 @@ fn tilde_fence(raw: &str) -> Option<&str> {
                     && close.len() >= width
                     && close.bytes().all(|b| b == b'~')
                 {
+                    after_close = Some(&tail[end + line.len()..]);
                     break;
                 }
                 end += line.len();
             }
             let body = tail[..end].trim();
-            return (!body.is_empty()).then_some(body);
+            if !body.is_empty() {
+                return Some(body);
+            }
+            // A closed, empty example is not a document. Look for the next one.
+            rest = after_close?;
+            continue;
         }
         if line.contains(['{', '[']) || line.contains(FENCE) {
             return None;
