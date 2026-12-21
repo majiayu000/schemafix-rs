@@ -1,7 +1,5 @@
 //! String → null / boolean / number conversions driven by `type`.
 
-use std::borrow::Cow;
-
 use serde_json::{Number, Value};
 
 use super::Corrector;
@@ -86,7 +84,11 @@ fn exact_whole_number(text: &str, number: &Number) -> Option<i64> {
     // Compare the exact magnitude without allocating a decimal rendering of
     // the integer or losing precision through a second float conversion.
     let scale = 10_u64.checked_pow(u32::try_from(exponent).ok()?)?;
-    let magnitude = digits.parse::<u64>().ok()?.checked_mul(scale)?;
+    let magnitude = decimal_digits(digits)
+        .try_fold(0_u64, |value, digit| {
+            value.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
+        })?
+        .checked_mul(scale)?;
     (negative == (integer < 0) && magnitude == integer.unsigned_abs()).then_some(integer)
 }
 
@@ -110,13 +112,23 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
         return true;
     }
     match (normalized_decimal(text), normalized_decimal(&rendered)) {
-        (Some(original), Some(converted)) => original == converted,
+        (Some((a_negative, a_digits, a_exponent)), Some((b_negative, b_digits, b_exponent))) => {
+            a_negative == b_negative
+                && a_exponent == b_exponent
+                && decimal_digits(a_digits).eq(decimal_digits(b_digits))
+        }
         _ => false,
     }
 }
 
-/// Split a decimal into (negative, significant digits, base-10 exponent).
-fn normalized_decimal(text: &str) -> Option<(bool, Cow<'_, str>, i64)> {
+fn decimal_digits(text: &str) -> impl Iterator<Item = u8> + '_ {
+    text.bytes().filter(|&byte| byte != b'.')
+}
+
+/// Split a decimal into (negative, significant slice, base-10 exponent).
+/// The significant slice may contain a decimal point; iterate its digits
+/// directly rather than building a joined string for every conversion.
+fn normalized_decimal(text: &str) -> Option<(bool, &str, i64)> {
     let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
     let fraction_len = mantissa
         .split_once('.')
@@ -126,7 +138,7 @@ fn normalized_decimal(text: &str) -> Option<(bool, Cow<'_, str>, i64)> {
     let significant = |ch: char| ch != '0' && ch != '.';
     let Some(first) = unsigned.find(significant) else {
         // A zero mantissa is exact regardless of sign or exponent.
-        return Some((false, Cow::Borrowed("0"), 0));
+        return Some((false, "0", 0));
     };
     let last = unsigned.rfind(significant)? + 1;
     let trailing_zeros = unsigned[last..]
@@ -138,15 +150,5 @@ fn normalized_decimal(text: &str) -> Option<(bool, Cow<'_, str>, i64)> {
         .ok()?
         .checked_sub(i64::try_from(fraction_len).ok()?)?
         .checked_add(i64::try_from(trailing_zeros).ok()?)?;
-    let significant = &unsigned[first..last];
-    let digits = match significant.split_once('.') {
-        Some((whole, fraction)) => {
-            let mut joined = String::with_capacity(whole.len() + fraction.len());
-            joined.push_str(whole);
-            joined.push_str(fraction);
-            Cow::Owned(joined)
-        }
-        None => Cow::Borrowed(significant),
-    };
-    Some((negative, digits, exponent))
+    Some((negative, &unsigned[first..last], exponent))
 }
