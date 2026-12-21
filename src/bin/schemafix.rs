@@ -15,6 +15,7 @@ const USAGE: &str = "usage: schemafix --schema <schema.json> [--drop-additional]
 
 Reads LLM output on stdin and writes any resulting JSON on stdout.
 Use --schema=<path> to pass a path that looks like an option.
+--max-input-bytes=<n> is also accepted.
 Use --valid-only to omit JSON that still fails schema validation.
 Fixes and retry hints stay on stderr.
 
@@ -114,6 +115,11 @@ fn read_input(mut input: impl Read, limit: Option<usize>) -> std::io::Result<Opt
     })
 }
 
+fn parse_limit(text: &str) -> Result<usize, String> {
+    text.parse()
+        .map_err(|_| format!("--max-input-bytes: not a number: {text}"))
+}
+
 /// `Ok(None)` means help was requested.
 fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, String> {
     let mut schema_path = None;
@@ -128,9 +134,9 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                 }
                 let path = argv.next().ok_or("--schema needs a path")?;
                 if path.is_empty()
-                    || path
-                        .to_str()
-                        .is_some_and(|arg| arg.starts_with("--schema="))
+                    || path.to_str().is_some_and(|arg| {
+                        arg.starts_with("--schema=") || arg.starts_with("--max-input-bytes=")
+                    })
                     || matches!(
                         path.to_str(),
                         Some(
@@ -168,10 +174,13 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                 let text = text
                     .to_str()
                     .ok_or("--max-input-bytes: not a UTF-8 number")?;
-                let limit = text
-                    .parse()
-                    .map_err(|_| format!("--max-input-bytes: not a number: {text}"))?;
-                opts.max_input_bytes = Some(limit);
+                opts.max_input_bytes = Some(parse_limit(text)?);
+            }
+            option if option.starts_with("--max-input-bytes=") => {
+                if opts.max_input_bytes.is_some() {
+                    return Err("--max-input-bytes may only be specified once".into());
+                }
+                opts.max_input_bytes = Some(parse_limit(&option["--max-input-bytes=".len()..])?);
             }
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
