@@ -63,3 +63,43 @@ fn cli_rejects_repeated_byte_limits_before_opening_schema() {
         "schemafix: --max-input-bytes may only be specified once"
     );
 }
+
+#[test]
+fn cli_accepts_attached_byte_limit_and_rejects_mixed_duplicates() {
+    let schema = std::env::temp_dir().join(format!(
+        "schemafix-attached-budget-{}.json",
+        std::process::id()
+    ));
+    std::fs::write(&schema, "{}").unwrap();
+    let run = |args: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+            .arg("--schema")
+            .arg(&schema)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all("\"é\"".as_bytes());
+        child.wait_with_output().unwrap()
+    };
+    let direct = run(&["--max-input-bytes", "4"]);
+    let attached = run(&["--max-input-bytes=4"]);
+    assert_eq!(direct.status.code(), Some(0));
+    assert_eq!(attached.status.code(), Some(0), "{attached:?}");
+    assert_eq!(direct.stdout, attached.stdout);
+    assert_eq!(direct.stderr, attached.stderr);
+    let too_small = run(&["--max-input-bytes=3"]);
+    assert_eq!(too_small.status.code(), Some(2));
+    assert!(too_small.stdout.is_empty());
+    for args in [
+        ["--max-input-bytes=4", "--max-input-bytes", "5"],
+        ["--max-input-bytes", "5", "--max-input-bytes=4"],
+    ] {
+        let duplicate = run(&args);
+        assert_eq!(duplicate.status.code(), Some(3));
+        assert!(String::from_utf8_lossy(&duplicate.stderr).contains("may only be specified once"));
+    }
+    std::fs::remove_file(schema).unwrap();
+}
