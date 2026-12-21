@@ -240,7 +240,14 @@ fn bracket_span(text: &str, start: usize) -> &str {
 fn comment_end(text: &str, index: usize) -> Option<usize> {
     if index > 0 {
         let prev = text.as_bytes()[index - 1];
-        if !prev.is_ascii_whitespace() && !matches!(prev, b'{' | b'[' | b',' | b'"' | b'}' | b']') {
+        // A block comment can start directly after an object member's colon.
+        // Do not add the colon to the shared line-comment delimiters: the
+        // slashes in an unquoted URL such as https://example.test are data.
+        let beside_colon = prev == b':' && text[index..].starts_with("/*");
+        if !beside_colon
+            && !prev.is_ascii_whitespace()
+            && !matches!(prev, b'{' | b'[' | b',' | b'"' | b'}' | b']')
+        {
             return None;
         }
     }
