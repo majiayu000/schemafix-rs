@@ -55,3 +55,29 @@ fn non_text_option_or_limit_is_a_usage_error() {
         assert!(String::from_utf8_lossy(&out.stderr).starts_with("schemafix: "));
     }
 }
+
+#[test]
+fn attached_schema_preserves_non_utf8_path_bytes() {
+    let dir =
+        std::env::temp_dir().join(format!("schemafix-native-attached-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join(OsString::from_vec(b"missing-\xff.json".to_vec()));
+    let mut attached = OsString::from("--schema=");
+    attached.push(path.as_os_str());
+    let run = |args: &[&std::ffi::OsStr]| {
+        Command::new(env!("CARGO_BIN_EXE_schemafix"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let separate = run(&["--schema".as_ref(), path.as_os_str()]);
+    let attached = run(&[&attached]);
+    std::fs::remove_dir(&dir).unwrap();
+
+    assert_eq!(separate.status.code(), Some(3));
+    let diagnostic = String::from_utf8_lossy(&separate.stderr);
+    assert!(diagnostic.contains("cannot read schema"), "{diagnostic}");
+    assert_eq!(attached.status, separate.status);
+    assert_eq!(attached.stdout, separate.stdout);
+    assert_eq!(attached.stderr, separate.stderr);
+}
