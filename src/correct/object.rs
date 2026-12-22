@@ -26,7 +26,7 @@ pub(super) fn correct(
             if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
                 && child_schema
                     .as_object()
-                    .is_some_and(|map| !super::annotations_only(map))
+                    .is_some_and(|map| !super::annotations_or_const_only(map))
             {
                 c.correct(child, child_schema, &path.child_key(name));
             }

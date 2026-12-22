@@ -173,9 +173,12 @@ fn has_declared_type(value: &Value, types: &[&str]) -> bool {
     })
 }
 
-/// Keep schema resources and any unknown keywords on the regular correction path.
-fn annotations_only(keywords: &serde_json::Map<String, Value>) -> bool {
-    keywords.keys().all(|keyword| is_annotation(keyword))
+/// Constants are checked by validation, not corrected. Keep schema resources
+/// and unknown keywords on the regular correction path.
+fn annotations_or_const_only(keywords: &serde_json::Map<String, Value>) -> bool {
+    keywords
+        .keys()
+        .all(|keyword| keyword == "const" || is_annotation(keyword))
 }
 
 fn is_annotation(keyword: &str) -> bool {
