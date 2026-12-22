@@ -42,3 +42,25 @@ fn keeps_real_arrays_and_link_text_inside_values() {
     let (value, _) = expect_fixed(run(&json!({}), &format!("Output: {expected}")));
     assert_eq!(value, expected);
 }
+
+#[test]
+fn a_link_does_not_hide_a_later_document_or_its_comments() {
+    let link = "[1](https://example.invalid/doc)";
+    for (raw, expected) in [
+        (
+            format!("{link}\n```\n```\n{link} {{\"n\":3}}"),
+            json!({"n":3}),
+        ),
+        (format!("{link}: {{\"n\":3,}}"), json!({"n":3})),
+        (
+            "![1](https://example.invalid/a.png) [7,8]".to_string(),
+            json!([7, 8]),
+        ),
+        (format!("{link}{link} ```json\n77\n```"), json!(77)),
+        // No other candidate: extraction stays as it was.
+        (format!("See {link}."), json!([1])),
+    ] {
+        let (value, _) = expect_fixed(run(&json!({}), &raw));
+        assert_eq!(value, expected, "{raw:?}");
+    }
+}
