@@ -27,7 +27,7 @@ pub(super) fn correct(
                 && child_schema.as_object().is_some_and(|map| {
                     !super::annotations_or_const_only(map)
                         && !super::leaf_type(map)
-                            .is_some_and(|name| super::has_declared_type(child, &[name]))
+                            .is_some_and(|declared| super::matches_leaf_type(declared, child))
                 })
             {
                 c.correct(child, child_schema, &path.child_key(name));
