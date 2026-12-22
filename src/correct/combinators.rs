@@ -120,7 +120,10 @@ fn correct_branches(
         let mut candidate = value.clone();
         let mut trial = c.trial();
         trial.correct(&mut candidate, branch, path);
-        if !check.is_valid(&candidate) {
+        let fixes = trial.into_fixes();
+        // The original branch check already rejected this value. A trial
+        // with no recorded correction cannot change that result.
+        if fixes.is_empty() || !check.is_valid(&candidate) {
             continue;
         }
         if exactly_one
@@ -131,7 +134,7 @@ fn correct_branches(
             continue;
         }
         *value = candidate;
-        for fix in trial.into_fixes() {
+        for fix in fixes {
             c.record(fix);
         }
         return;
@@ -241,6 +244,66 @@ mod tests {
                 "selected branch redundantly validated its corrected string"
             );
         }
+    }
+
+    #[test]
+    fn unchanged_rejected_branches_are_not_validated_twice() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        use serde_json::json;
+
+        use super::{Corrector, JsonPointer, address};
+        use crate::{FixKind, FixOptions, correct::Resources};
+
+        // The first object branch rejects the original and cannot correct its
+        // label. The second can correct a different property and validates.
+        // Cover both inline and wide validator lookup for anyOf and oneOf.
+        let mut counts = Vec::new();
+        for keyword in ["anyOf", "oneOf"] {
+            for count in [2, 6] {
+                let mut branches = vec![json!(false); count];
+                branches[0] = json!({"type":"object","properties":{"label":{"format":"counted"}}});
+                branches[count - 1] =
+                    json!({"type":"object","properties":{"flag":{"type":"boolean"}}});
+                let schema = json!({(keyword):branches});
+                let mut resources = Resources::compile(&schema);
+                let unchanged_branch = &schema[keyword][0];
+                let calls_original = Arc::new(AtomicUsize::new(0));
+                let original = Arc::clone(&calls_original);
+                // Track this branch with a deterministic format validator.
+                // The string remains the same, even in the corrected object,
+                // so the counter must include the oneOf ambiguity check.
+                resources.branches.0.insert(
+                    address(unchanged_branch),
+                    Some(
+                        jsonschema::options()
+                            .with_format("counted", move |_| {
+                                original.fetch_add(1, Ordering::Relaxed);
+                                false
+                            })
+                            .should_validate_formats(true)
+                            .build(unchanged_branch)
+                            .unwrap(),
+                    ),
+                );
+                let opts = FixOptions::default();
+                let mut corrector = Corrector::new(&schema, &opts, &resources);
+                let mut value = json!({"label":"invalid","flag":"TRUE"});
+                corrector.correct(&mut value, &schema, &JsonPointer::root());
+                assert_eq!(value, json!({"label":"invalid","flag":true}));
+                let fixes = corrector.into_fixes();
+                assert_eq!(fixes.len(), 1);
+                assert_eq!(fixes[0].kind, FixKind::StringToBoolean);
+                assert_eq!(fixes[0].path.as_str(), "/flag");
+                assert_eq!(fixes[0].before, Some(json!("TRUE")));
+                assert_eq!(fixes[0].after, Some(json!(true)));
+                counts.push(calls_original.load(Ordering::Relaxed));
+            }
+        }
+        assert_eq!(counts, [1, 1, 2, 2], "unchanged branch check counts");
     }
 
     #[test]
