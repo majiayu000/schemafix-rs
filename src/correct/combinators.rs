@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::{Corrector, refs};
-use crate::fix::JsonPointer;
+use crate::fix::{Fix, FixKind, JsonPointer};
 
 const KEYWORDS: [(&str, bool); 2] = [("anyOf", false), ("oneOf", true)];
 
@@ -109,22 +109,33 @@ fn correct_branches(
         {
             continue;
         }
-        let enum_only = branch.as_object().is_some_and(super::enum_only);
-        let corrected = if enum_only {
+        if branch.as_object().is_some_and(super::enum_only) {
             let Some(corrected) = super::enum_::matching_enum_string(value, branch) else {
                 continue;
             };
-            Some(corrected)
-        } else {
-            None
-        };
+            let candidate = Value::String(corrected.to_owned());
+            if !check.is_valid(&candidate)
+                || (exactly_one
+                    && has_competing_match(branches.len(), index, |other| {
+                        validator(other).is_some_and(|v| v.is_valid(&candidate))
+                    }))
+            {
+                continue;
+            }
+            // Once the branch is accepted, move the original into the audit
+            // record instead of cloning it for a speculative correction.
+            let before = std::mem::replace(value, candidate);
+            c.record(Fix::replaced(
+                path,
+                FixKind::EnumCase,
+                before,
+                value.clone(),
+            ));
+            return;
+        }
         let mut candidate = value.clone();
         let mut trial = c.trial();
-        if let Some(corrected) = corrected {
-            super::enum_::replace(&mut trial, &mut candidate, corrected, path);
-        } else {
-            trial.correct(&mut candidate, branch, path);
-        }
+        trial.correct(&mut candidate, branch, path);
         let fixes = trial.into_fixes();
         // The original branch check already rejected this value. A trial
         // with no recorded correction cannot change that result.
