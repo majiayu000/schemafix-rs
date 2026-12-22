@@ -296,7 +296,13 @@ fn strict_fenced_value<'a>(
             return Some((span, value));
         }
     }
-    None
+    // A stream parser requires a delimiter after an unquoted scalar.
+    // A closing fence is not a JSON delimiter, but its prefix may
+    // still be a complete standalone JSON value.
+    let (prefix, _) = body.split_once(marker)?;
+    serde_json::from_str(prefix)
+        .ok()
+        .map(|value| (prefix, value))
 }
 
 /// From `start` up to the bracket that closes it, skipping brackets inside
