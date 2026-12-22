@@ -99,27 +99,32 @@ fn correct_branches(
         let Some(check) = validator(index) else {
             continue;
         };
-        // This branch already rejected the original. A false schema or
-        // constant with only annotations has no correction to try. Enum
-        // correction only handles strings.
+        // This branch already rejected the original. False and constant-only
+        // schemas cannot correct it. Enum-only schemas can be checked before
+        // cloning the value, since a unique case match is their only change.
         if branch == &Value::Bool(false)
             || branch.as_object().is_some_and(|keywords| {
-                (keywords.contains_key("const")
-                    && keywords
-                        .keys()
-                        .all(|key| key == "const" || super::is_annotation(key)))
-                    || (!value.is_string()
-                        && keywords.contains_key("enum")
-                        && keywords
-                            .keys()
-                            .all(|key| key == "enum" || super::is_annotation(key)))
+                keywords.contains_key("const") && super::annotations_or_const_only(keywords)
             })
         {
             continue;
         }
+        let enum_only = branch.as_object().is_some_and(super::enum_only);
+        let corrected = if enum_only {
+            let Some(corrected) = super::enum_::matching_enum_string(value, branch) else {
+                continue;
+            };
+            Some(corrected)
+        } else {
+            None
+        };
         let mut candidate = value.clone();
         let mut trial = c.trial();
-        trial.correct(&mut candidate, branch, path);
+        if let Some(corrected) = corrected {
+            super::enum_::replace(&mut trial, &mut candidate, corrected, path);
+        } else {
+            trial.correct(&mut candidate, branch, path);
+        }
         let fixes = trial.into_fixes();
         // The original branch check already rejected this value. A trial
         // with no recorded correction cannot change that result.
