@@ -163,7 +163,14 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
 
 /// A strict scalar followed only by comments is a complete document.
 fn scalar_with_trailing_comments(content: &str) -> Option<(&str, Value)> {
-    let mut values = serde_json::Deserializer::from_str(content).into_iter::<Value>();
+    // The stream parser needs a delimiter after an unquoted scalar. End the
+    // text at the comment so `true/* note */` parses like `true /* note */`.
+    let scalar = if content.starts_with('"') {
+        content
+    } else {
+        &content[..content.find(['/', '#'])?]
+    };
+    let mut values = serde_json::Deserializer::from_str(scalar).into_iter::<Value>();
     let value = values.next()?.ok()?;
     let (span, rest) = content.split_at(values.byte_offset());
     let mut rest = rest.trim_start();
