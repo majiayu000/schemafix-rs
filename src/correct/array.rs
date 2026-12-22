@@ -72,8 +72,11 @@ pub(super) fn correct(
         0
     };
     let leaf_type = super::leaf_type(items_keywords);
+    let enum_only = super::enum_only(items_keywords);
     for (index, item) in items.iter_mut().enumerate().skip(prefix_len) {
-        if leaf_type.is_some_and(|declared| super::matches_leaf_type(declared, item)) {
+        if (enum_only && !item.is_string())
+            || leaf_type.is_some_and(|declared| super::matches_leaf_type(declared, item))
+        {
             continue;
         }
         c.correct(item, items_schema, &path.child_index(index));
