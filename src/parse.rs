@@ -103,7 +103,10 @@ fn tilde_fence(raw: &str) -> Option<(&str, Option<Value>)> {
             rest = after_close?;
             continue;
         }
-        if line.contains(['{', '[']) || line.contains(FENCE) {
+        // A citation label is not an earlier JSON document. Leave real
+        // bracketed values and backtick fences ahead of tildes alone.
+        let remaining = after_leading_source_links(line);
+        if remaining.contains(['{', '[']) || remaining.contains(FENCE) {
             return None;
         }
         rest = tail;
@@ -166,6 +169,15 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
 /// `[1](https://example.invalid)` is itself a valid integer array. Without
 /// another candidate after the links, keep the text unchanged.
 fn skip_source_links(content: &str) -> &str {
+    let rest = after_leading_source_links(content);
+    if rest.contains(['{', '[']) || rest.contains(FENCE) {
+        rest
+    } else {
+        content
+    }
+}
+
+fn after_leading_source_links(content: &str) -> &str {
     let mut rest = content;
     while let Some(bracket) = rest.find(['{', '[']) {
         if rest[..bracket].contains(FENCE) {
@@ -176,7 +188,7 @@ fn skip_source_links(content: &str) -> &str {
         };
         rest = tail;
     }
-    if rest.contains(FENCE) { rest } else { content }
+    rest
 }
 
 /// Only a plain label followed immediately by a complete HTTP(S) destination.
