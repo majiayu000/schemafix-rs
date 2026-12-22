@@ -138,6 +138,7 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
         return Some((span, Some(value)));
     }
     loop {
+        content = skip_source_links(content);
         let bracket = content.find(['{', '[']);
         // A fence only counts if it opens before the first JSON bracket.
         let (span, parsed) = match content.find(FENCE) {
@@ -159,6 +160,46 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
         let span = span.trim();
         return (!span.is_empty() && span != trimmed).then_some((span, parsed));
     }
+}
+
+/// Drop Markdown citations that precede a document: the label of
+/// `[1](https://example.invalid)` is itself a valid integer array. Without
+/// another candidate after the links, keep the text unchanged.
+fn skip_source_links(content: &str) -> &str {
+    let mut rest = content;
+    while let Some(bracket) = rest.find(['{', '[']) {
+        if rest[..bracket].contains(FENCE) {
+            return rest;
+        }
+        let Some(tail) = after_source_link(&rest[bracket..]) else {
+            return rest;
+        };
+        rest = tail;
+    }
+    if rest.contains(FENCE) { rest } else { content }
+}
+
+/// Only a plain label followed immediately by a complete HTTP(S) destination.
+/// Keep arrays of strings, objects or multiple values out of this heuristic.
+fn after_source_link(text: &str) -> Option<&str> {
+    let (label, dest) = text.strip_prefix('[')?.split_once("](")?;
+    if label.is_empty() || label.contains(['[', ']', '{', '}', '"', ',', '\r', '\n']) {
+        return None;
+    }
+    let url = dest
+        .strip_prefix("https://")
+        .or_else(|| dest.strip_prefix("http://"))?;
+    let mut depth = 0usize;
+    for (i, byte) in url.bytes().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' if depth == 0 => return (i > 0).then(|| &url[i + 1..]),
+            b')' => depth -= 1,
+            _ if byte.is_ascii_whitespace() => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// A strict scalar followed only by comments is a complete document.
