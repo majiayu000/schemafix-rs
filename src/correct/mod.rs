@@ -181,13 +181,24 @@ fn annotations_or_const_only(keywords: &serde_json::Map<String, Value>) -> bool 
         .all(|keyword| keyword == "const" || is_annotation(keyword))
 }
 
-/// A single declared type with no other correction-driving keywords.
-fn leaf_type(keywords: &serde_json::Map<String, Value>) -> Option<&str> {
-    let name = keywords.get("type")?.as_str()?;
+/// A declared type or union with no other correction-driving keywords.
+fn leaf_type(keywords: &serde_json::Map<String, Value>) -> Option<&Value> {
+    let declared = keywords.get("type")?;
     keywords
         .keys()
         .all(|key| key == "type" || key == "const" || is_annotation(key))
-        .then_some(name)
+        .then_some(declared)
+}
+
+fn matches_leaf_type(declared: &Value, value: &Value) -> bool {
+    match declared {
+        Value::String(name) => has_declared_type(value, &[name]),
+        Value::Array(names) => names
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|name| has_declared_type(value, &[name])),
+        _ => false,
+    }
 }
 
 fn is_annotation(keyword: &str) -> bool {
