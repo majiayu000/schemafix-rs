@@ -71,7 +71,11 @@ pub(super) fn correct(
     } else {
         0
     };
+    let leaf_type = super::leaf_type(items_keywords);
     for (index, item) in items.iter_mut().enumerate().skip(prefix_len) {
+        if leaf_type.is_some_and(|name| has_declared_type(item, &[name])) {
+            continue;
+        }
         c.correct(item, items_schema, &path.child_index(index));
     }
 }
