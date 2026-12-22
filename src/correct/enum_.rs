@@ -12,10 +12,27 @@ pub(super) fn correct(
     path: &JsonPointer,
 ) {
     if let Some(corrected) = matching_enum_string(value, schema) {
-        let after = Value::String(corrected);
-        let before = std::mem::replace(value, after.clone());
-        c.record(Fix::replaced(path, FixKind::EnumCase, before, after));
+        replace(c, value, corrected, path);
     }
+}
+
+/// For an enum-only child, do not allocate its pointer until a correction
+/// is known to be necessary. Other schema keywords use the normal traversal.
+pub(super) fn correct_child(
+    c: &mut Corrector<'_>,
+    value: &mut Value,
+    schema: &Value,
+    path: impl FnOnce() -> JsonPointer,
+) {
+    if let Some(corrected) = matching_enum_string(value, schema) {
+        replace(c, value, corrected, &path());
+    }
+}
+
+fn replace(c: &mut Corrector<'_>, value: &mut Value, corrected: String, path: &JsonPointer) {
+    let after = Value::String(corrected);
+    let before = std::mem::replace(value, after.clone());
+    c.record(Fix::replaced(path, FixKind::EnumCase, before, after));
 }
 
 /// The unique enum member equal to `value` ignoring ASCII case. `None` when
