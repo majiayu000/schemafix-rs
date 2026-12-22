@@ -1,9 +1,9 @@
 //! `schemafix --schema s.json < llm_output.txt`
 //!
-//! Exit codes: 0 valid as-is, 1 fixed, 2 still invalid, 3 input/schema/usage error.
+//! Exit codes: 0 valid as-is, 1 fixed, 2 still invalid, 3 input/schema/usage/output error.
 
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -19,7 +19,7 @@ Use --schema=<path> to pass a path that looks like an option.
 Use --valid-only to omit JSON that still fails schema validation.
 Fixes and retry hints stay on stderr.
 
-exit codes: 0 valid, 1 fixed, 2 invalid, 3 input/schema/usage error";
+exit codes: 0 valid, 1 fixed, 2 invalid, 3 input/schema/usage/output error";
 
 const EXIT_VALID: u8 = 0;
 const EXIT_FIXED: u8 = 1;
@@ -42,9 +42,16 @@ fn main() -> ExitCode {
     }
 }
 
+fn write_stdout(line: impl std::fmt::Display) -> Result<(), String> {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{line}")
+        .and_then(|()| out.flush())
+        .map_err(|err| format!("cannot write stdout: {err}"))
+}
+
 fn run() -> Result<u8, String> {
     let Some(args) = parse_args(std::env::args_os().skip(1))? else {
-        println!("{USAGE}");
+        write_stdout(USAGE)?;
         return Ok(EXIT_VALID);
     };
     let schema_text = std::fs::read_to_string(&args.schema_path)
@@ -77,7 +84,7 @@ fn run() -> Result<u8, String> {
     if (!args.valid_only || !matches!(outcome, Outcome::Invalid { .. }))
         && let Some(value) = outcome.value()
     {
-        println!("{value}");
+        write_stdout(value)?;
     }
     for fix in outcome.fixes() {
         eprintln!("fixed {fix}");
