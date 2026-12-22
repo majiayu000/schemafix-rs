@@ -100,13 +100,19 @@ fn correct_branches(
             continue;
         };
         // This branch already rejected the original. A false schema or
-        // constant with only annotations has no correction to try.
+        // constant with only annotations has no correction to try. Enum
+        // correction only handles strings.
         if branch == &Value::Bool(false)
             || branch.as_object().is_some_and(|keywords| {
-                keywords.contains_key("const")
+                (keywords.contains_key("const")
                     && keywords
                         .keys()
-                        .all(|key| key == "const" || super::is_annotation(key))
+                        .all(|key| key == "const" || super::is_annotation(key)))
+                    || (!value.is_string()
+                        && keywords.contains_key("enum")
+                        && keywords
+                            .keys()
+                            .all(|key| key == "enum" || super::is_annotation(key)))
             })
         {
             continue;
