@@ -1,0 +1,74 @@
+use schemafix::{FixKind, Fixer, Outcome};
+use serde_json::json;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+struct Measure;
+static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+unsafe impl GlobalAlloc for Measure {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if layout.size() == target_bytes() {
+            ALLOCATIONS.fetch_add(1, Relaxed);
+        }
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if size == target_bytes() {
+            ALLOCATIONS.fetch_add(1, Relaxed);
+        }
+        unsafe { System.realloc(ptr, layout, size) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOC: Measure = Measure;
+
+fn measured(fixer: &Fixer, input: &str) -> (Outcome, usize) {
+    let before = ALLOCATIONS.load(Relaxed);
+    let out = fixer.fix(input);
+    (out, ALLOCATIONS.load(Relaxed) - before)
+}
+
+const fn target_bytes() -> usize {
+    131_071
+}
+
+#[test]
+fn matching_typed_const_branches_do_not_clone_rejected_values() {
+    let payload = "x".repeat(target_bytes());
+    let corrected = payload.to_ascii_uppercase();
+    let input = json!(payload).to_string();
+    let branch = json!({"enum":[corrected.clone()]});
+    for keyword in ["anyOf", "oneOf"] {
+        let fixed = Fixer::new(&json!({(keyword):[
+            {"type":"string","const":"unrelated"},
+            {"type":["string","null"],"const":"different","title":"Keep"},
+            branch.clone()
+        ]}))
+        .unwrap();
+        let control = Fixer::new(&json!({(keyword):[branch.clone()]})).unwrap();
+        let (baseline, expected) = measured(&control, &input);
+        let (actual, observed) = measured(&fixed, &input);
+        assert!(matches!(actual, Outcome::Fixed { .. }));
+        assert_eq!(actual.value(), baseline.value());
+        assert_eq!(actual.fixes(), baseline.fixes());
+        assert_eq!(actual.fixes().len(), 1);
+        assert_eq!(actual.fixes()[0].kind, FixKind::EnumCase);
+        eprintln!("{keyword}: {observed} vs {expected} large allocations");
+        assert_eq!(observed, expected);
+    }
+    // A real type mismatch can still correct a value to satisfy a constant.
+    let fixer = Fixer::new(&json!({"oneOf":[
+        {"type":"integer","const":7}, {"type":"null"}
+    ]}))
+    .unwrap();
+    let outcome = fixer.fix(r#""7""#);
+    assert_eq!(outcome.value(), Some(&json!(7)));
+    assert_eq!(outcome.fixes()[0].kind, FixKind::StringToNumber);
+}
