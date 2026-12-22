@@ -24,9 +24,11 @@ pub(super) fn correct(
         for (name, child) in object.iter_mut() {
             // A declared empty property still wins over additionalProperties.
             if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
-                && child_schema
-                    .as_object()
-                    .is_some_and(|map| !super::annotations_or_const_only(map))
+                && child_schema.as_object().is_some_and(|map| {
+                    !super::annotations_or_const_only(map)
+                        && !super::leaf_type(map)
+                            .is_some_and(|name| super::has_declared_type(child, &[name]))
+                })
             {
                 c.correct(child, child_schema, &path.child_key(name));
             }
