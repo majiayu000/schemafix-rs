@@ -364,7 +364,9 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
         // Do not add the colon to the shared line-comment delimiters: the
         // slashes in an unquoted URL such as https://example.test are data.
         let beside_colon = prev == b':' && text[index..].starts_with("/*");
+        let after_scalar = text[index..].starts_with("/*") && scalar_before(text, index);
         if !beside_colon
+            && !after_scalar
             && !prev.is_ascii_whitespace()
             && !matches!(prev, b'{' | b'[' | b',' | b'"' | b'}' | b']')
         {
@@ -379,6 +381,26 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
     } else {
         None
     }
+}
+
+/// A complete unquoted JSON scalar can also directly precede a block comment.
+/// Require an array/object value boundary, not a suffix of an unquoted word
+/// or URL, so ordinary slash-containing data retains its existing treatment.
+fn scalar_before(text: &str, index: usize) -> bool {
+    let prefix = &text[..index];
+    let start = prefix
+        .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '+' | '.')))
+        .map_or(0, |end| {
+            end + prefix[end..].chars().next().unwrap().len_utf8()
+        });
+    let Some(boundary) = prefix[..start].trim_end().chars().last() else {
+        return false;
+    };
+    matches!(boundary, '[' | ':' | ',')
+        && matches!(
+            serde_json::from_str::<Value>(&prefix[start..]),
+            Ok(Value::Null | Value::Bool(_) | Value::Number(_))
+        )
 }
 
 #[cfg(test)]
