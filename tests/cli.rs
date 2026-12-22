@@ -83,6 +83,27 @@ fn exit_3_on_bad_schema_or_usage() {
 }
 
 #[test]
+fn closed_stdout_is_reported_for_help_and_json() {
+    let fixture = schema_file("stdout.json", "true");
+    for args in [vec!["--help"], vec!["--schema", fixture.to_str().unwrap()]] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let out = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+            .args(args)
+            .stdin(std::fs::File::open(&fixture).unwrap())
+            .stdout(writer)
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.starts_with("schemafix: cannot write stdout:"), "{err}");
+        assert!(!err.contains("panicked"), "{err}");
+    }
+    std::fs::remove_file(fixture).unwrap();
+}
+
+#[test]
 fn repeated_fixture_names_keep_independent_contents() {
     // Hold both paths before reading either so this fails deterministically
     // if two tests can truncate each other's input between write and spawn.
