@@ -123,7 +123,11 @@ fn correct_branches(
         if !check.is_valid(&candidate) {
             continue;
         }
-        if exactly_one && is_ambiguous(checks().map(|v| v.is_valid(&candidate))) {
+        if exactly_one
+            && has_competing_match(branches.len(), index, |other| {
+                validator(other).is_some_and(|v| v.is_valid(&candidate))
+            })
+        {
             continue;
         }
         *value = candidate;
@@ -176,26 +180,80 @@ fn standalone_in(
     jsonschema::validator_for(&schema).ok()
 }
 
-// The candidate already passed its own branch, so only a second match can
-// disqualify it. Stop once ambiguity is established.
-fn is_ambiguous(matches: impl Iterator<Item = bool>) -> bool {
-    matches.filter(|matched| *matched).nth(1).is_some()
+// The candidate already passed its own branch. Exclude that branch
+// before checking for a second match, and stop as soon as one is found.
+fn has_competing_match(count: usize, selected: usize, matches: impl FnMut(usize) -> bool) -> bool {
+    (0..count).filter(|&index| index != selected).any(matches)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
-    use super::is_ambiguous;
+    use super::has_competing_match;
 
     #[test]
-    fn ambiguity_stops_checking_after_second_match() {
-        let visits = Cell::new(0);
-        let matches = [true, false, true, false, true]
-            .into_iter()
-            .inspect(|_| visits.set(visits.get() + 1));
-        assert!(is_ambiguous(matches));
-        assert_eq!(visits.get(), 3);
-        assert!(!is_ambiguous([false, true, false].into_iter()));
+    fn one_of_does_not_recheck_the_branch_that_accepted_the_candidate() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        use serde_json::json;
+
+        use super::{Corrector, JsonPointer, address};
+        use crate::{FixKind, FixOptions, correct::Resources};
+
+        // Cover both inline and wide validator lookup, with the selected
+        // branch not always first. Only that branch can accept the candidate.
+        for (count, selected) in [(3, 0), (3, 1), (6, 5)] {
+            let mut branches = vec![json!(false); count];
+            branches[selected] = json!({"type": "string", "format": "counted"});
+            let schema = json!({"oneOf": branches});
+            let mut resources = Resources::compile(&schema);
+            let selected_branch = &schema["oneOf"][selected];
+            let calls = Arc::new(AtomicUsize::new(0));
+            let counter = Arc::clone(&calls);
+            resources.branches.0.insert(
+                address(selected_branch),
+                Some(
+                    jsonschema::options()
+                        .with_format("counted", move |text| {
+                            counter.fetch_add(1, Ordering::Relaxed);
+                            text == "42"
+                        })
+                        .should_validate_formats(true)
+                        .build(selected_branch)
+                        .unwrap(),
+                ),
+            );
+            let opts = FixOptions::default();
+            let mut corrector = Corrector::new(&schema, &opts, &resources);
+            let mut value = json!(42);
+            corrector.correct(&mut value, &schema, &JsonPointer::root());
+            assert_eq!(value, json!("42"));
+            let fixes = corrector.into_fixes();
+            assert_eq!(fixes.len(), 1);
+            assert_eq!(fixes[0].kind, FixKind::NumberToString);
+            assert_eq!(fixes[0].before, Some(json!(42)));
+            assert_eq!(fixes[0].after, Some(json!("42")));
+            assert_eq!(
+                calls.load(Ordering::Relaxed),
+                1,
+                "selected branch redundantly validated its corrected string"
+            );
+        }
+    }
+
+    #[test]
+    fn ambiguity_stops_checking_at_the_first_other_match() {
+        let mut visits = Vec::new();
+        let matches = [true, false, true, false, true];
+        assert!(has_competing_match(matches.len(), 0, |index| {
+            visits.push(index);
+            matches[index]
+        }));
+        assert_eq!(visits, [1, 2]);
+        // A competing earlier branch must also disqualify a later candidate.
+        assert!(has_competing_match(matches.len(), 4, |index| matches[index]));
+        assert!(!has_competing_match(3, 1, |index| [false, true, false][index]));
     }
 }
