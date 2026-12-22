@@ -20,9 +20,7 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
         fixes.push(text_fix(FixKind::ExtractJson, raw, document));
         return Ok(value);
     }
-    let extracted = tilde_fence(raw)
-        .map(|span| (span, None))
-        .or_else(|| embedded_json(raw));
+    let extracted = tilde_fence(raw).or_else(|| embedded_json(raw));
     let text = match extracted {
         Some((span, parsed)) => {
             fixes.push(text_fix(FixKind::ExtractJson, raw, span));
@@ -57,7 +55,7 @@ fn text_fix(kind: FixKind, before: &str, after: impl Into<String>) -> Fix {
 
 /// A tilde fence is line-oriented: inline tildes in prose or JSON strings do
 /// not open or close it. Respect an earlier container or backtick fence.
-fn tilde_fence(raw: &str) -> Option<&str> {
+fn tilde_fence(raw: &str) -> Option<(&str, Option<Value>)> {
     if !raw.contains("~~~") {
         return None;
     }
@@ -65,6 +63,16 @@ fn tilde_fence(raw: &str) -> Option<&str> {
     // Tildes in a leading comment can be a sample rather than the result.
     while let Some(end) = comment_end(rest.trim_start(), 0) {
         rest = &rest.trim_start()[end..];
+    }
+    // A line-oriented fence inside a trailing comment belongs to the
+    // comment, not the result. Keep a complete scalar before scanning for
+    // fence markers; return the already parsed value instead of reparsing.
+    let content = rest.trim();
+    if !content.starts_with(['{', '['])
+        && content.contains(['/', '#'])
+        && let Some((span, value)) = scalar_with_trailing_comments(content)
+    {
+        return Some((span, Some(value)));
     }
     // Split on either line ending without normalizing the audit text.
     // The extra empty line at a CRLF boundary cannot open or close a fence.
@@ -89,7 +97,7 @@ fn tilde_fence(raw: &str) -> Option<&str> {
             }
             let body = tail[..end].trim();
             if !body.is_empty() {
-                return Some(body);
+                return Some((body, None));
             }
             // A closed, empty example is not a document. Look for the next one.
             rest = after_close?;
@@ -138,8 +146,8 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
                 if let Some(next) = next {
                     // The earlier backtick fence was empty. A subsequent
                     // tilde fence can now be the first actual document.
-                    if let Some(span) = tilde_fence(next) {
-                        return Some((span, None));
+                    if let Some(document) = tilde_fence(next) {
+                        return Some(document);
                     }
                     content = next;
                     continue;
