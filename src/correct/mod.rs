@@ -181,6 +181,14 @@ fn annotations_or_const_only(keywords: &serde_json::Map<String, Value>) -> bool 
         .all(|keyword| keyword == "const" || is_annotation(keyword))
 }
 
+/// Enum-only schemas can only correct strings through case matching.
+fn enum_only(keywords: &serde_json::Map<String, Value>) -> bool {
+    keywords.contains_key("enum")
+        && keywords
+            .keys()
+            .all(|key| key == "enum" || is_annotation(key))
+}
+
 /// A declared type or union with no other correction-driving keywords.
 fn leaf_type(keywords: &serde_json::Map<String, Value>) -> Option<&Value> {
     let declared = keywords.get("type")?;

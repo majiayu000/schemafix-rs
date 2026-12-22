@@ -26,6 +26,7 @@ pub(super) fn correct(
             if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
                 && child_schema.as_object().is_some_and(|map| {
                     !super::annotations_or_const_only(map)
+                        && (child.is_string() || !super::enum_only(map))
                         && !super::leaf_type(map)
                             .is_some_and(|declared| super::matches_leaf_type(declared, child))
                 })
