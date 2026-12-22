@@ -29,8 +29,13 @@ pub(super) fn correct_child(
     }
 }
 
-fn replace(c: &mut Corrector<'_>, value: &mut Value, corrected: String, path: &JsonPointer) {
-    let after = Value::String(corrected);
+pub(super) fn replace(
+    c: &mut Corrector<'_>,
+    value: &mut Value,
+    corrected: &str,
+    path: &JsonPointer,
+) {
+    let after = Value::String(corrected.to_owned());
     let before = std::mem::replace(value, after.clone());
     c.record(Fix::replaced(path, FixKind::EnumCase, before, after));
 }
@@ -38,7 +43,7 @@ fn replace(c: &mut Corrector<'_>, value: &mut Value, corrected: String, path: &J
 /// The unique enum member equal to `value` ignoring ASCII case. `None` when
 /// the value already matches exactly, matches nothing, or matches several
 /// members that differ only in case.
-fn matching_enum_string(value: &Value, schema: &Value) -> Option<String> {
+pub(super) fn matching_enum_string<'a>(value: &Value, schema: &'a Value) -> Option<&'a str> {
     let current = value.as_str()?;
     let choices = schema.get("enum")?.as_array()?;
     let mut matching = None;
@@ -54,5 +59,5 @@ fn matching_enum_string(value: &Value, schema: &Value) -> Option<String> {
             }
         }
     }
-    matching.map(str::to_owned)
+    matching
 }
