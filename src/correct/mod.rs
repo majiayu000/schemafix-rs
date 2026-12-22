@@ -126,15 +126,19 @@ impl<'a> Corrector<'a> {
 
     fn reference_target(&mut self, schema: &Value) -> Option<&'a Value> {
         let raw = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
-        if !raw.as_bytes().contains(&b'%') && (raw.is_empty() || raw.starts_with('/')) {
-            return self.root.pointer(raw);
+        if raw.is_empty() {
+            return Some(self.root);
         }
-        // Encoded fragments allocate on decoding, and a named lookup walks the
-        // resource. Reuse either result when this schema visits repeated items.
+        // Pointer lookup can allocate while unescaping tokens, encoded
+        // fragments allocate on decoding, and named lookup walks the resource.
+        // Reuse the result when this schema visits repeated items.
         *self
             .reference_cache
             .entry(std::ptr::from_ref(schema) as usize)
             .or_insert_with(|| {
+                if !raw.as_bytes().contains(&b'%') && raw.starts_with('/') {
+                    return self.root.pointer(raw);
+                }
                 let fragment = refs::local_fragment(schema)?;
                 if fragment.is_empty() || fragment.starts_with('/') {
                     self.root.pointer(&fragment)
