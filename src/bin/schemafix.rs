@@ -149,9 +149,8 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                 }
                 let path = argv.next().ok_or("--schema needs a path")?;
                 if path.is_empty()
-                    || path.to_str().is_some_and(|arg| {
-                        arg.starts_with("--schema=") || arg.starts_with("--max-input-bytes=")
-                    })
+                    || path.as_encoded_bytes().starts_with(b"--schema=")
+                    || path.as_encoded_bytes().starts_with(b"--max-input-bytes=")
                     || matches!(
                         path.to_str(),
                         Some(
