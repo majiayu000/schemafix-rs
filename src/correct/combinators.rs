@@ -100,11 +100,14 @@ fn correct_branches(
             continue;
         };
         // This branch already rejected the original. False and constant-only
-        // schemas cannot correct it. Enum-only schemas can be checked before
+        // schemas cannot correct it, nor can leaf schemas whose type already
+        // matches. Enum-only schemas can be checked before
         // cloning the value, since a unique case match is their only change.
         if branch == &Value::Bool(false)
             || branch.as_object().is_some_and(|keywords| {
-                keywords.contains_key("const") && super::annotations_or_const_only(keywords)
+                (keywords.contains_key("const") && super::annotations_or_const_only(keywords))
+                    || super::leaf_type(keywords)
+                        .is_some_and(|declared| super::matches_leaf_type(declared, value))
             })
         {
             continue;
