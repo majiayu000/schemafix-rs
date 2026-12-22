@@ -123,6 +123,12 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
     {
         return Some((content, Some(parsed)));
     }
+    if !content.starts_with(['{', '['])
+        && content.contains(['/', '#'])
+        && let Some((span, value)) = scalar_with_trailing_comments(content)
+    {
+        return Some((span, Some(value)));
+    }
     loop {
         let bracket = content.find(['{', '[']);
         // A fence only counts if it opens before the first JSON bracket.
@@ -144,6 +150,23 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
         };
         let span = span.trim();
         return (!span.is_empty() && span != trimmed).then_some((span, parsed));
+    }
+}
+
+/// A strict scalar followed only by comments is a complete document.
+fn scalar_with_trailing_comments(content: &str) -> Option<(&str, Value)> {
+    let mut values = serde_json::Deserializer::from_str(content).into_iter::<Value>();
+    let value = values.next()?.ok()?;
+    let (span, rest) = content.split_at(values.byte_offset());
+    let mut rest = rest.trim_start();
+    // Require at least one comment rather than changing ordinary extraction.
+    let mut end = comment_end(rest, 0)?;
+    loop {
+        rest = rest[end..].trim_start();
+        if rest.is_empty() {
+            return Some((span, value));
+        }
+        end = comment_end(rest, 0)?;
     }
 }
 
