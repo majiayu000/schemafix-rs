@@ -179,6 +179,9 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                 let text = text
                     .to_str()
                     .ok_or("--max-input-bytes: not a UTF-8 number")?;
+                if text.starts_with("--") || text == "-h" {
+                    return Err("--max-input-bytes needs a number".into());
+                }
                 opts.max_input_bytes = Some(parse_limit(text)?);
             }
             option if option.starts_with("--max-input-bytes=") => {
