@@ -24,14 +24,16 @@ pub(super) fn correct(
         for (name, child) in object.iter_mut() {
             // A declared empty property still wins over additionalProperties.
             if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
-                && child_schema.as_object().is_some_and(|map| {
-                    !super::annotations_or_const_only(map)
-                        && (child.is_string() || !super::enum_only(map))
-                        && !super::leaf_type(map)
-                            .is_some_and(|declared| super::matches_leaf_type(declared, child))
-                })
+                && let Some(map) = child_schema.as_object()
             {
-                c.correct(child, child_schema, &path.child_key(name));
+                if super::enum_only(map) {
+                    super::enum_::correct_child(c, child, child_schema, || path.child_key(name));
+                } else if !super::annotations_or_const_only(map)
+                    && !super::leaf_type(map)
+                        .is_some_and(|declared| super::matches_leaf_type(declared, child))
+                {
+                    c.correct(child, child_schema, &path.child_key(name));
+                }
             }
         }
     }
