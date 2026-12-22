@@ -81,3 +81,20 @@ fn attached_schema_preserves_non_utf8_path_bytes() {
     assert_eq!(attached.stdout, separate.stdout);
     assert_eq!(attached.stderr, separate.stderr);
 }
+
+#[test]
+fn separate_schema_requires_a_path_before_attached_native_option() {
+    let attached = OsString::from_vec(b"--schema=missing-\xff.json".to_vec());
+    let out = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+        .arg("--schema")
+        .arg(attached)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim_end(),
+        "schemafix: --schema needs a path",
+        "native attached option was consumed as a schema path"
+    );
+}
