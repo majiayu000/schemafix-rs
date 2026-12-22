@@ -55,7 +55,12 @@ pub(super) fn correct(
     let Some(items_keywords) = items_schema.as_object() else {
         return;
     };
-    if super::annotations_only(items_keywords) {
+    // Constants are checked by validation; with only annotations alongside
+    // them there is no item correction or audit path to construct.
+    if items_keywords
+        .keys()
+        .all(|keyword| keyword == "const" || super::is_annotation(keyword))
+    {
         return;
     }
     // In 2020-12, `items` applies only after this schema object's
