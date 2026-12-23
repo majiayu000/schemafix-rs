@@ -66,6 +66,16 @@ fn single_quoted_document(raw: &str) -> Option<&str> {
     while let Some(end) = comment_end(text, 0) {
         text = text[end..].trim_start();
     }
+    let span = single_quoted_token(text)?;
+    let mut rest = text[span.len()..].trim_start();
+    while let Some(end) = comment_end(rest, 0) {
+        rest = rest[end..].trim_start();
+    }
+    rest.is_empty().then_some(span)
+}
+
+/// Return one complete single-quoted token, preserving its original spelling.
+fn single_quoted_token(text: &str) -> Option<&str> {
     let body = text.strip_prefix('\'')?;
     let mut escaped = false;
     for (index, byte) in body.bytes().enumerate() {
@@ -74,12 +84,7 @@ fn single_quoted_document(raw: &str) -> Option<&str> {
         } else if byte == b'\\' {
             escaped = true;
         } else if byte == b'\'' {
-            let (span, tail) = text.split_at(index + 2);
-            let mut rest = tail.trim_start();
-            while let Some(end) = comment_end(rest, 0) {
-                rest = rest[end..].trim_start();
-            }
-            return rest.is_empty().then_some(span);
+            return Some(&text[..index + 2]);
         }
     }
     None
@@ -283,7 +288,7 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>, Option<&str>) {
             if let Some((span, value)) = strict_fenced_value(first, marker, false) {
                 return (span, Some(value), None);
             }
-            if let Some(span) = repairable_fenced_container(first, marker) {
+            if let Some(span) = repairable_fenced_value(first, marker) {
                 return (span, None, None);
             }
         }
@@ -316,19 +321,20 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>, Option<&str>) {
     if let Some((span, value)) = strict_fenced_value(body, marker, true) {
         return (span, Some(value), None);
     }
-    let span = repairable_fenced_container(body, marker).unwrap_or(&body[..close]);
+    let span = repairable_fenced_value(body, marker).unwrap_or(&body[..close]);
     (span, None, None)
 }
 
-/// A closed bracketed container can still need syntax repair (trailing commas,
-/// single quotes, unquoted keys). Keep its entire span, including any backticks
-/// in quoted strings, if a closing fence immediately follows the container.
-fn repairable_fenced_container<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
+/// A complete single-quoted string or bracketed container can still need
+/// syntax repair. Preserve internal backticks only if a closing fence
+/// immediately follows the entire token.
+fn repairable_fenced_value<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
     let body = body.trim_start();
-    if !body.starts_with(['{', '[']) {
-        return None;
-    }
-    let span = bracket_span(body, 0);
+    let span = if body.starts_with(['{', '[']) {
+        bracket_span(body, 0)
+    } else {
+        single_quoted_token(body)?
+    };
     body[span.len()..]
         .trim_start()
         .starts_with(marker)
