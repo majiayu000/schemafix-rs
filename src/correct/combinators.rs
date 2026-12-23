@@ -186,7 +186,27 @@ fn standalone_in(
     draft: jsonschema::Draft,
     branch: &Value,
 ) -> Option<jsonschema::Validator> {
-    let (root, resolved, draft) = refs::resolved(root, branch, draft);
+    // A modern reference applies alongside its sibling assertions. For
+    // definitions-based local references, the standalone branch can keep
+    // the reference and its siblings because the definitions are copied
+    // below. Resolving to the terminal target would discard constraints.
+    let local_definitions_ref =
+        branch
+            .get("$ref")
+            .and_then(Value::as_str)
+            .is_some_and(|reference| {
+                reference.starts_with("#/$defs/") || reference.starts_with("#/definitions/")
+            });
+    let (root, resolved, draft) = if matches!(
+        draft.detect(branch),
+        jsonschema::Draft::Draft201909 | jsonschema::Draft::Draft202012
+    ) && local_definitions_ref
+        && branch.get("$id").is_none()
+    {
+        (root, branch, draft.detect(branch))
+    } else {
+        refs::resolved(root, branch, draft)
+    };
     let mut schema = resolved.clone();
     if let (Some(object), Some(root_object)) = (schema.as_object_mut(), root.as_object()) {
         for key in ["$schema", "$defs", "definitions"] {
