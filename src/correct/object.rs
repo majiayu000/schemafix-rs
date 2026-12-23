@@ -65,8 +65,7 @@ fn fill_defaults(
         let Some(property) = properties.get(name) else {
             continue;
         };
-        let (_, resolved, _) = refs::resolved(c.root, property, c.draft);
-        let Some(default) = resolved.get("default") else {
+        let Some(default) = refs::required_default(c.root, property, c.draft) else {
             continue;
         };
         insert_default(c, object, name, default, path);

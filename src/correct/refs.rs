@@ -143,7 +143,46 @@ fn containing_resource<'a>(
 pub(super) fn resolved<'a>(
     root: &'a Value,
     schema: &'a Value,
+    draft: Draft,
+) -> (&'a Value, &'a Value, Draft) {
+    resolve_visiting(root, schema, draft, |_, _| {})
+}
+
+/// A required property may declare its default beside a modern $ref, on
+/// an intermediate reference, or at its terminal target. Do not choose
+/// between distinct annotations; legacy reference siblings are ignored.
+pub(super) fn required_default<'a>(
+    root: &'a Value,
+    schema: &'a Value,
+    draft: Draft,
+) -> Option<&'a Value> {
+    let mut default = None;
+    let mut conflict = false;
+    let (_, terminal, _) = resolve_visiting(root, schema, draft, |node, dialect| {
+        if node.get("$ref").is_some()
+            && matches!(dialect, Draft::Draft4 | Draft::Draft6 | Draft::Draft7)
+        {
+            return;
+        }
+        if let Some(candidate) = node.get("default") {
+            if default.is_some_and(|previous| previous != candidate) {
+                conflict = true;
+            }
+            default = Some(candidate);
+        }
+    });
+    // An unresolved or depth-limited chain may hide another default.
+    if conflict || terminal.get("$ref").is_some() {
+        return None;
+    }
+    default
+}
+
+fn resolve_visiting<'a>(
+    root: &'a Value,
+    schema: &'a Value,
     mut draft: Draft,
+    mut visit: impl FnMut(&'a Value, Draft),
 ) -> (&'a Value, &'a Value, Draft) {
     let mut resource = root;
     let mut current = schema;
@@ -152,6 +191,7 @@ pub(super) fn resolved<'a>(
         if starts_resource(draft, current) {
             resource = current;
         }
+        visit(current, draft);
         match target_in(resource, current, draft) {
             Some(next) => {
                 resource = containing_resource(resource, current, |node| {
@@ -160,8 +200,12 @@ pub(super) fn resolved<'a>(
                 draft = draft.detect(resource);
                 current = next;
             }
-            None => break,
+            None => return (resource, current, draft),
         }
+    }
+    // The terminal reached on the last hop has not been visited yet.
+    if current.get("$ref").is_none() {
+        visit(current, draft.detect(current));
     }
     (resource, current, draft)
 }
