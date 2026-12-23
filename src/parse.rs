@@ -333,14 +333,16 @@ fn bracket_span(text: &str, start: usize) -> &str {
             continue;
         }
         if matches!(byte, b'/' | b'#')
-            && let Some(end) = if single_quote_end == Some(index) {
-                // A recognized single-quoted token, like a double-quoted
-                // one, may be followed immediately by a comment. Do not
-                // treat apostrophes in an unquoted word as token boundaries.
-                comment_end(&rest[index..], 0).map(|end| index + end)
-            } else {
-                comment_end(rest, index)
-            }
+            && let Some(end) =
+                if single_quote_end == Some(index) || (skip_to != 0 && skip_to == index) {
+                    // A recognized single-quoted token, like a double-quoted
+                    // one, may be followed immediately by a comment. Do not
+                    // treat apostrophes in an unquoted word as token boundaries.
+                    // A recognized comment can also be directly followed by another.
+                    comment_end(&rest[index..], 0).map(|end| index + end)
+                } else {
+                    comment_end(rest, index)
+                }
         {
             skip_to = end;
             continue;
