@@ -400,7 +400,8 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
         if !beside_colon
             && !prev.is_ascii_whitespace()
             && !matches!(prev, b'{' | b'[' | b',' | b'"' | b'}' | b']')
-            && !(text[index..].starts_with("/*") && scalar_before(text, index))
+            && !((text[index..].starts_with("/*") || text[index..].starts_with("//"))
+                && scalar_before(text, index))
         {
             return None;
         }
@@ -415,7 +416,7 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
     }
 }
 
-/// A complete unquoted JSON scalar can also directly precede a block comment.
+/// A complete unquoted JSON scalar can also directly precede a slash comment.
 /// Require an array/object value boundary, not a suffix of an unquoted word
 /// or URL, so ordinary slash-containing data retains its existing treatment.
 fn scalar_before(text: &str, index: usize) -> bool {
