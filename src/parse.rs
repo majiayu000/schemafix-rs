@@ -20,7 +20,13 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
         fixes.push(text_fix(FixKind::ExtractJson, raw, document));
         return Ok(value);
     }
-    let extracted = tilde_fence(raw).or_else(|| embedded_json(raw));
+    // A complete single-quoted string needs syntax repair, but its brackets
+    // and fence markers belong to the string, not a separate JSON document.
+    let extracted = if let Some(span) = single_quoted_document(raw) {
+        (span != raw.trim()).then_some((span, None))
+    } else {
+        tilde_fence(raw).or_else(|| embedded_json(raw))
+    };
     let text = match extracted {
         Some((span, parsed)) => {
             fixes.push(text_fix(FixKind::ExtractJson, raw, span));
@@ -51,6 +57,32 @@ fn text_fix(kind: FixKind, before: &str, after: impl Into<String>) -> Fix {
         Value::String(before.to_owned()),
         Value::String(after.into()),
     )
+}
+
+/// Recognize only an entire single-quoted token, not quoted prose followed
+/// by another document. Let the repair library interpret its escapes.
+fn single_quoted_document(raw: &str) -> Option<&str> {
+    let mut text = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim();
+    while let Some(end) = comment_end(text, 0) {
+        text = text[end..].trim_start();
+    }
+    let body = text.strip_prefix('\'')?;
+    let mut escaped = false;
+    for (index, byte) in body.bytes().enumerate() {
+        if escaped {
+            escaped = false;
+        } else if byte == b'\\' {
+            escaped = true;
+        } else if byte == b'\'' {
+            let (span, tail) = text.split_at(index + 2);
+            let mut rest = tail.trim_start();
+            while let Some(end) = comment_end(rest, 0) {
+                rest = rest[end..].trim_start();
+            }
+            return rest.is_empty().then_some(span);
+        }
+    }
+    None
 }
 
 /// A tilde fence is line-oriented: inline tildes in prose or JSON strings do
