@@ -312,6 +312,7 @@ fn bracket_span(text: &str, start: usize) -> &str {
     let (mut depth, mut quote, mut escaped) = (0usize, 0, false);
     let mut token = 0;
     let mut skip_to = 0;
+    let mut single_quote_end = None;
     for (index, byte) in rest.bytes().enumerate() {
         if index < skip_to {
             continue;
@@ -321,6 +322,9 @@ fn bracket_span(text: &str, start: usize) -> &str {
                 _ if escaped => escaped = false,
                 b'\\' => escaped = true,
                 _ if byte == quote => {
+                    if quote == b'\'' {
+                        single_quote_end = Some(index + 1);
+                    }
                     quote = 0;
                     token = byte;
                 }
@@ -329,7 +333,14 @@ fn bracket_span(text: &str, start: usize) -> &str {
             continue;
         }
         if matches!(byte, b'/' | b'#')
-            && let Some(end) = comment_end(rest, index)
+            && let Some(end) = if single_quote_end == Some(index) {
+                // A recognized single-quoted token, like a double-quoted
+                // one, may be followed immediately by a comment. Do not
+                // treat apostrophes in an unquoted word as token boundaries.
+                comment_end(&rest[index..], 0).map(|end| index + end)
+            } else {
+                comment_end(rest, index)
+            }
         {
             skip_to = end;
             continue;
