@@ -377,11 +377,10 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
         // Do not add the colon to the shared line-comment delimiters: the
         // slashes in an unquoted URL such as https://example.test are data.
         let beside_colon = prev == b':' && text[index..].starts_with("/*");
-        let after_scalar = text[index..].starts_with("/*") && scalar_before(text, index);
         if !beside_colon
-            && !after_scalar
             && !prev.is_ascii_whitespace()
             && !matches!(prev, b'{' | b'[' | b',' | b'"' | b'}' | b']')
+            && !(text[index..].starts_with("/*") && scalar_before(text, index))
         {
             return None;
         }
