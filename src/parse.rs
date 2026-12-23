@@ -247,10 +247,13 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>, Option<&str>) {
         // An inline wrapper can be followed by prose on later lines.
         // Only keep the first line if it contains a complete JSON value
         // immediately followed by the matching closing marker.
-        if first.contains(marker)
-            && let Some((span, value)) = strict_fenced_value(first, marker, false)
-        {
-            return (span, Some(value), None);
+        if first.contains(marker) {
+            if let Some((span, value)) = strict_fenced_value(first, marker, false) {
+                return (span, Some(value), None);
+            }
+            if let Some(span) = repairable_fenced_container(first, marker) {
+                return (span, None, None);
+            }
         }
         rest
     } else {
@@ -278,9 +281,26 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>, Option<&str>) {
     };
     // A marker in a JSON string does not end the wrapper. Parse one value
     // and look for the closing marker only after that value.
-    strict_fenced_value(body, marker, true).map_or((&body[..close], None, None), |(span, value)| {
-        (span, Some(value), None)
-    })
+    if let Some((span, value)) = strict_fenced_value(body, marker, true) {
+        return (span, Some(value), None);
+    }
+    let span = repairable_fenced_container(body, marker).unwrap_or(&body[..close]);
+    (span, None, None)
+}
+
+/// A closed bracketed container can still need syntax repair (trailing commas,
+/// single quotes, unquoted keys). Keep its entire span, including any backticks
+/// in quoted strings, if a closing fence immediately follows the container.
+fn repairable_fenced_container<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
+    let body = body.trim_start();
+    if !body.starts_with(['{', '[']) {
+        return None;
+    }
+    let span = bracket_span(body, 0);
+    body[span.len()..]
+        .trim_start()
+        .starts_with(marker)
+        .then_some(span)
 }
 
 fn strict_fenced_value<'a>(
