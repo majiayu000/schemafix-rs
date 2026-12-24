@@ -28,7 +28,7 @@ pub(super) fn correct(
             {
                 if super::enum_only(map) {
                     super::enum_::correct_child(c, child, child_schema, || path.child_key(name));
-                } else if !super::annotations_or_const_only(map)
+                } else if !super::assertion_only(map)
                     && !super::leaf_type(map)
                         .is_some_and(|declared| super::matches_leaf_type(declared, child))
                 {
