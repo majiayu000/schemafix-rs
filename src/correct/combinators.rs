@@ -168,27 +168,9 @@ fn correct_branches(
 /// from a speculative value clone. Unknown keywords and resource/ref
 /// declarations retain the ordinary correction path.
 fn validation_only_branch(keywords: &serde_json::Map<String, Value>) -> bool {
-    keywords.keys().all(|keyword| {
-        matches!(
-            keyword.as_str(),
-            "const"
-                | "not"
-                | "format"
-                | "pattern"
-                | "minLength"
-                | "maxLength"
-                | "minimum"
-                | "maximum"
-                | "exclusiveMinimum"
-                | "exclusiveMaximum"
-                | "multipleOf"
-                | "minItems"
-                | "maxItems"
-                | "uniqueItems"
-                | "minProperties"
-                | "maxProperties"
-        ) || super::is_annotation(keyword)
-    })
+    keywords
+        .keys()
+        .all(|keyword| super::is_validation_only_keyword(keyword))
 }
 
 impl Branches {
