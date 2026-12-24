@@ -186,6 +186,13 @@ fn standalone_in(
     draft: jsonschema::Draft,
     branch: &Value,
 ) -> Option<jsonschema::Validator> {
+    // A direct alternative without its own resource identifier can declare
+    // definitions that are not at the resource root. Cloning it to a
+    // standalone schema would change the meaning of a local pointer. For
+    // this case, validate the original branch in its original resource.
+    if let Some(validator) = scoped_direct_branch(root, draft, branch) {
+        return Some(validator);
+    }
     // A modern reference applies alongside its sibling assertions. For
     // definitions-based local references, the standalone branch can keep
     // the reference and its siblings because the definitions are copied
@@ -220,6 +227,46 @@ fn standalone_in(
         return jsonschema::options().with_draft(draft).build(&schema).ok();
     }
     jsonschema::validator_for(&schema).ok()
+}
+
+/// Preserve root definition pointers when a direct branch has its own
+/// definitions but does not introduce a new resource. Other branch shapes
+/// retain the existing standalone fallback.
+fn scoped_direct_branch(
+    root: &Value,
+    draft: jsonschema::Draft,
+    branch: &Value,
+) -> Option<jsonschema::Validator> {
+    if draft.create_resource_ref(root).id().is_some()
+        || draft.create_resource_ref(branch).id().is_some()
+        || !["$defs", "definitions"]
+            .iter()
+            .any(|key| root.get(key).is_some() && branch.get(key).is_some())
+    {
+        return None;
+    }
+    let (keyword, position) = KEYWORDS.iter().find_map(|(key, _)| {
+        let position = root
+            .get(key)?
+            .as_array()?
+            .iter()
+            .position(|node| std::ptr::eq(node, branch))?;
+        Some((*key, position))
+    })?;
+    let registry = jsonschema::Registry::new()
+        .draft(draft)
+        .add("json-schema:///", root)
+        .ok()?
+        .prepare()
+        .ok()?;
+    let wrapper = serde_json::json!({"$ref": format!("json-schema:///#/{keyword}/{position}")});
+    jsonschema::options()
+        .with_draft(draft)
+        .with_base_uri("json-schema:///schemafix-alternative")
+        .with_registry(&registry)
+        .offline()
+        .build(&wrapper)
+        .ok()
 }
 
 // The candidate already passed its own branch. Exclude that branch
