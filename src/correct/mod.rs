@@ -198,7 +198,7 @@ fn leaf_type(keywords: &serde_json::Map<String, Value>) -> Option<&Value> {
     let declared = keywords.get("type")?;
     keywords
         .keys()
-        .all(|key| key == "type" || key == "const" || is_annotation(key))
+        .all(|key| key == "type" || is_validation_only_keyword(key))
         .then_some(declared)
 }
 
@@ -211,6 +211,29 @@ fn matches_leaf_type(declared: &Value, value: &Value) -> bool {
             .any(|name| has_declared_type(value, &[name])),
         _ => false,
     }
+}
+
+// Assertion keywords are checked by the validator, never by the corrector.
+fn is_validation_only_keyword(keyword: &str) -> bool {
+    matches!(
+        keyword,
+        "const"
+            | "not"
+            | "format"
+            | "pattern"
+            | "minLength"
+            | "maxLength"
+            | "minimum"
+            | "maximum"
+            | "exclusiveMinimum"
+            | "exclusiveMaximum"
+            | "multipleOf"
+            | "minItems"
+            | "maxItems"
+            | "uniqueItems"
+            | "minProperties"
+            | "maxProperties"
+    ) || is_annotation(keyword)
 }
 
 fn is_annotation(keyword: &str) -> bool {
