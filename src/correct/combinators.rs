@@ -13,13 +13,14 @@ const KEYWORDS: [(&str, bool); 2] = [("anyOf", false), ("oneOf", true)];
 /// Validators for every `anyOf`/`oneOf` branch in a schema, compiled once.
 /// Keyed by the branch node's address inside the (boxed, never mutated)
 /// root schema; `None` marks a branch that cannot be compiled on its own.
+#[derive(Default)]
 pub(crate) struct Branches(HashMap<usize, Option<jsonschema::Validator>>);
 
 impl Branches {
-    pub(crate) fn compile(root: &Value) -> Self {
-        let mut found = HashMap::new();
-        collect(root, root, &mut found);
-        Self(found)
+    /// Fill the root-scope fallback after embedded-resource bindings. A
+    /// bound entry (even an unavailable validator) already has its final scope.
+    pub(super) fn fill_root(&mut self, root: &Value) {
+        collect(root, root, &mut self.0);
     }
 
     fn get(&self, branch: &Value) -> Option<&jsonschema::Validator> {
@@ -41,7 +42,9 @@ fn collect(root: &Value, node: &Value, found: &mut HashMap<usize, Option<jsonsch
                     .into_iter()
                     .flatten()
                 {
-                    found.insert(address(branch), standalone(root, branch));
+                    found
+                        .entry(address(branch))
+                        .or_insert_with(|| standalone(root, branch));
                 }
             }
             map.values().for_each(|child| collect(root, child, found));
@@ -276,6 +279,23 @@ fn has_competing_match(count: usize, selected: usize, matches: impl FnMut(usize)
 #[cfg(test)]
 mod tests {
     use super::has_competing_match;
+
+    #[test]
+    fn root_fallback_keeps_even_unavailable_bound_validators() {
+        use super::{Branches, address};
+        use serde_json::json;
+
+        let schema = json!({"anyOf": [{"type":"integer"}, {"type":"null"}]});
+        let bound = &schema["anyOf"][0];
+        let missing = &schema["anyOf"][1];
+        let mut branches = Branches::default();
+        // A scope-specific compile failure must not turn into a root-scope
+        // success. This entry has already reached its final state.
+        branches.0.insert(address(bound), None);
+        branches.fill_root(&schema);
+        assert!(matches!(branches.0.get(&address(bound)), Some(None)));
+        assert!(branches.get(missing).unwrap().is_valid(&json!(null)));
+    }
 
     #[test]
     fn one_of_does_not_recheck_the_branch_that_accepted_the_candidate() {

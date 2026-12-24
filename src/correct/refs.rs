@@ -18,7 +18,7 @@ pub(crate) struct Resources {
 impl Resources {
     pub(crate) fn compile(root: &Value) -> Self {
         let mut roots = HashMap::new();
-        let mut branches = Branches::compile(root);
+        let mut branches = Branches::default();
         let mut pending = vec![(Draft::default(), root, root)];
         while let Some((draft, parent, node)) = pending.pop() {
             let draft = draft.detect(node);
@@ -38,6 +38,10 @@ impl Resources {
                     .map(|child| (draft, base, child)),
             );
         }
+        // The root fallback also covers existing correction paths through
+        // nonstandard schema containers. Bind embedded resources first so
+        // their validators are not compiled in a scope that will be discarded.
+        branches.fill_root(root);
         Self { roots, branches }
     }
 
