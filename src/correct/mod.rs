@@ -68,8 +68,12 @@ impl<'a> Corrector<'a> {
             // Limit the new base to this subtree, including trials and
             // required defaults. Keep the same reference depth budget.
             let mut nested = Corrector::new(resource, self.opts, self.resources);
+            // This descent is committed, unlike a combinator trial. Move the
+            // existing audit buffer into its scoped corrector and back.
+            // Only the reference cache and dialect need fresh scope.
+            nested.fixes = std::mem::take(&mut self.fixes);
             nested.correct_at_depth(value, schema, path, ref_depth, resource);
-            self.fixes.extend(nested.into_fixes());
+            self.fixes = nested.into_fixes();
             return;
         }
         if ref_depth < MAX_REF_DEPTH
