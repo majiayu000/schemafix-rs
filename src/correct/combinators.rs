@@ -197,13 +197,11 @@ fn standalone_in(
     // definitions-based local references, the standalone branch can keep
     // the reference and its siblings because the definitions are copied
     // below. Resolving to the terminal target would discard constraints.
-    let local_definitions_ref =
-        branch
-            .get("$ref")
-            .and_then(Value::as_str)
-            .is_some_and(|reference| {
-                reference.starts_with("#/$defs/") || reference.starts_with("#/definitions/")
-            });
+    // Detect the decoded fragment, just as correction does: percent-encoded
+    // definition keyword or separator bytes do not change reference scope.
+    let local_definitions_ref = refs::local_fragment(branch).is_some_and(|fragment| {
+        fragment.starts_with("/$defs/") || fragment.starts_with("/definitions/")
+    });
     let (root, resolved, draft) = if matches!(
         draft.detect(branch),
         jsonschema::Draft::Draft201909 | jsonschema::Draft::Draft202012
