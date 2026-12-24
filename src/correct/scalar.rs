@@ -98,8 +98,7 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
     // retained decimal directly, since as_f64() may round an exact Number.
     if Number::from_u128(u128::MAX).is_some() {
         // Parsing can lowercase E and insert an exponent's optional + sign.
-        let decimal_spelling = |text: &str| text.replace('E', "e").replace("e+", "e");
-        return decimal_spelling(text) == decimal_spelling(&number.to_string());
+        return equivalent_decimal_spelling(text, &number.to_string());
     }
     // The shortest float representation can hide rounding of large integers.
     // Render integral floats in full; ordinary fractions use JSON's decimal form.
@@ -119,6 +118,19 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
         }
         _ => false,
     }
+}
+
+// A valid JSON number contains at most one exponent marker. Compare the
+// borrowed mantissas and exponents, accepting only the same spelling
+// changes as the parser (E/e and an optional plus).
+fn equivalent_decimal_spelling(left: &str, right: &str) -> bool {
+    fn parts(text: &str) -> (&str, Option<&str>) {
+        match text.split_once(['E', 'e']) {
+            Some((mantissa, exp)) => (mantissa, Some(exp.strip_prefix('+').unwrap_or(exp))),
+            None => (text, None),
+        }
+    }
+    parts(left) == parts(right)
 }
 
 fn decimal_digits(text: &str) -> impl Iterator<Item = u8> + '_ {
