@@ -102,13 +102,13 @@ fn correct_branches(
         let Some(check) = validator(index) else {
             continue;
         };
-        // This branch already rejected the original. False and constant-only
+        // This branch already rejected the original. False and assertion-only
         // schemas cannot correct it, nor can leaf schemas whose type already
         // matches. Enum-only schemas can be checked before
         // cloning the value, since a unique case match is their only change.
         if branch == &Value::Bool(false)
             || branch.as_object().is_some_and(|keywords| {
-                (keywords.contains_key("const") && super::annotations_or_const_only(keywords))
+                validation_only_branch(keywords)
                     || super::leaf_type(keywords)
                         .is_some_and(|declared| super::matches_leaf_type(declared, value))
             })
@@ -161,6 +161,34 @@ fn correct_branches(
         }
         return;
     }
+}
+
+/// These keywords assert constraints but do not drive any correction. A
+/// rejected branch containing only these and annotations cannot benefit
+/// from a speculative value clone. Unknown keywords and resource/ref
+/// declarations retain the ordinary correction path.
+fn validation_only_branch(keywords: &serde_json::Map<String, Value>) -> bool {
+    keywords.keys().all(|keyword| {
+        matches!(
+            keyword.as_str(),
+            "const"
+                | "not"
+                | "format"
+                | "pattern"
+                | "minLength"
+                | "maxLength"
+                | "minimum"
+                | "maximum"
+                | "exclusiveMinimum"
+                | "exclusiveMaximum"
+                | "multipleOf"
+                | "minItems"
+                | "maxItems"
+                | "uniqueItems"
+                | "minProperties"
+                | "maxProperties"
+        ) || super::is_annotation(keyword)
+    })
 }
 
 impl Branches {
