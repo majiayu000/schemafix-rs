@@ -20,9 +20,10 @@ pub(crate) fn parse(raw: &str, fixes: &mut Vec<Fix>) -> Result<Value, String> {
         fixes.push(text_fix(FixKind::ExtractJson, raw, document));
         return Ok(value);
     }
-    // A complete single-quoted string needs syntax repair, but its brackets
-    // and fence markers belong to the string, not a separate JSON document.
-    let extracted = if let Some(span) = single_quoted_document(raw) {
+    // A complete quoted string can still need syntax repair (single quotes
+    // or a raw control character). Its brackets and fence markers belong
+    // to the string, not a separate JSON document.
+    let extracted = if let Some(span) = quoted_document(raw) {
         (span != raw.trim()).then_some((span, None))
     } else {
         tilde_fence(raw).or_else(|| embedded_json(raw))
@@ -59,14 +60,14 @@ fn text_fix(kind: FixKind, before: &str, after: impl Into<String>) -> Fix {
     )
 }
 
-/// Recognize only an entire single-quoted token, not quoted prose followed
-/// by another document. Let the repair library interpret its escapes.
-fn single_quoted_document(raw: &str) -> Option<&str> {
+/// Recognize only an entire quoted token, not quoted prose followed by
+/// another document. Let the repair library interpret its escapes.
+fn quoted_document(raw: &str) -> Option<&str> {
     let mut text = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim();
     while let Some(end) = comment_end(text, 0) {
         text = text[end..].trim_start();
     }
-    let span = single_quoted_token(text)?;
+    let span = quoted_token(text)?;
     let mut rest = text[span.len()..].trim_start();
     while let Some(end) = comment_end(rest, 0) {
         rest = rest[end..].trim_start();
@@ -74,16 +75,20 @@ fn single_quoted_document(raw: &str) -> Option<&str> {
     rest.is_empty().then_some(span)
 }
 
-/// Return one complete single-quoted token, preserving its original spelling.
-fn single_quoted_token(text: &str) -> Option<&str> {
-    let body = text.strip_prefix('\'')?;
+/// Return one complete quoted token, preserving its original spelling.
+fn quoted_token(text: &str) -> Option<&str> {
+    let quote = *text.as_bytes().first()?;
+    if !matches!(quote, b'\'' | b'"') {
+        return None;
+    }
+    let body = &text[1..];
     let mut escaped = false;
     for (index, byte) in body.bytes().enumerate() {
         if escaped {
             escaped = false;
         } else if byte == b'\\' {
             escaped = true;
-        } else if byte == b'\'' {
+        } else if byte == quote {
             return Some(&text[..index + 2]);
         }
     }
@@ -332,8 +337,10 @@ fn repairable_fenced_value<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
     let body = body.trim_start();
     let span = if body.starts_with(['{', '[']) {
         bracket_span(body, 0)
+    } else if body.starts_with('\'') {
+        quoted_token(body)?
     } else {
-        single_quoted_token(body)?
+        return None;
     };
     body[span.len()..]
         .trim_start()
