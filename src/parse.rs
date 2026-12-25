@@ -379,7 +379,11 @@ fn bracket_span(text: &str, start: usize) -> &str {
     let mut skip_to = 0;
     let mut single_quote_end = None;
     let mut closed_quoted_token = false;
-    let mut quoted_key_colon_end = None;
+    let mut key_colon_end = None;
+    // Strict JSON parsing limits nesting to 128. Track container kinds
+    // inline at those depths, leaving deeper malformed input to repair.
+    let mut object_levels = [false; 128];
+    let mut expecting_key = false;
     for (index, byte) in rest.bytes().enumerate() {
         if index < skip_to {
             continue;
@@ -402,14 +406,14 @@ fn bracket_span(text: &str, start: usize) -> &str {
         }
         if matches!(byte, b'/' | b'#')
             && let Some(end) = if single_quote_end == Some(index)
-                || quoted_key_colon_end == Some(index)
+                || key_colon_end == Some(index)
                 || (skip_to != 0 && skip_to == index)
             {
                 // A recognized single-quoted token, like a double-quoted
                 // one, may be followed immediately by a comment. Do not
                 // treat apostrophes in an unquoted word as token boundaries.
                 // A recognized comment can also be directly followed by another.
-                // A colon after a quoted key starts a value, unlike
+                // A colon after an object key starts a value, unlike
                 // the colon in an unquoted URL. Adjacent line comments
                 // here must not expose their brackets to extraction.
                 comment_end(&rest[index..], 0).map(|end| index + end)
@@ -425,8 +429,18 @@ fn bracket_span(text: &str, start: usize) -> &str {
             // Syntax repair accepts single-quoted strings. Only recognize
             // them at token boundaries, not apostrophes in unquoted words.
             b'\'' if matches!(token, b'{' | b'[' | b',' | b':') => quote = byte,
-            b'{' | b'[' => depth += 1,
+            b'{' | b'[' => {
+                if let Some(level) = object_levels.get_mut(depth) {
+                    *level = byte == b'{';
+                }
+                depth += 1;
+                expecting_key = byte == b'{' && depth <= object_levels.len();
+            }
+            b',' => {
+                expecting_key = depth > 0 && object_levels.get(depth - 1).copied().unwrap_or(false);
+            }
             b'}' | b']' => {
+                expecting_key = false;
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
                     return &rest[..=index];
@@ -435,7 +449,11 @@ fn bracket_span(text: &str, start: usize) -> &str {
             _ => {}
         }
         if !byte.is_ascii_whitespace() {
-            quoted_key_colon_end = (byte == b':' && closed_quoted_token).then_some(index + 1);
+            key_colon_end =
+                (byte == b':' && (closed_quoted_token || expecting_key)).then_some(index + 1);
+            if byte == b':' {
+                expecting_key = false;
+            }
             closed_quoted_token = false;
             token = byte;
         }
