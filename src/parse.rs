@@ -330,14 +330,14 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>, Option<&str>) {
     (span, None, None)
 }
 
-/// A complete single-quoted string or bracketed container can still need
+/// A complete quoted string or bracketed container can still need
 /// syntax repair. Preserve internal backticks only if a closing fence
 /// immediately follows the entire token.
 fn repairable_fenced_value<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
     let body = body.trim_start();
     let span = if body.starts_with(['{', '[']) {
         bracket_span(body, 0)
-    } else if body.starts_with('\'') {
+    } else if body.starts_with(['\'', '"']) {
         quoted_token(body)?
     } else {
         return None;
