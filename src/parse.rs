@@ -378,6 +378,8 @@ fn bracket_span(text: &str, start: usize) -> &str {
     let mut token = 0;
     let mut skip_to = 0;
     let mut single_quote_end = None;
+    let mut closed_quoted_token = false;
+    let mut quoted_key_colon_end = None;
     for (index, byte) in rest.bytes().enumerate() {
         if index < skip_to {
             continue;
@@ -392,22 +394,28 @@ fn bracket_span(text: &str, start: usize) -> &str {
                     }
                     quote = 0;
                     token = byte;
+                    closed_quoted_token = true;
                 }
                 _ => {}
             }
             continue;
         }
         if matches!(byte, b'/' | b'#')
-            && let Some(end) =
-                if single_quote_end == Some(index) || (skip_to != 0 && skip_to == index) {
-                    // A recognized single-quoted token, like a double-quoted
-                    // one, may be followed immediately by a comment. Do not
-                    // treat apostrophes in an unquoted word as token boundaries.
-                    // A recognized comment can also be directly followed by another.
-                    comment_end(&rest[index..], 0).map(|end| index + end)
-                } else {
-                    comment_end(rest, index)
-                }
+            && let Some(end) = if single_quote_end == Some(index)
+                || quoted_key_colon_end == Some(index)
+                || (skip_to != 0 && skip_to == index)
+            {
+                // A recognized single-quoted token, like a double-quoted
+                // one, may be followed immediately by a comment. Do not
+                // treat apostrophes in an unquoted word as token boundaries.
+                // A recognized comment can also be directly followed by another.
+                // A colon after a quoted key starts a value, unlike
+                // the colon in an unquoted URL. Adjacent line comments
+                // here must not expose their brackets to extraction.
+                comment_end(&rest[index..], 0).map(|end| index + end)
+            } else {
+                comment_end(rest, index)
+            }
         {
             skip_to = end;
             continue;
@@ -427,6 +435,8 @@ fn bracket_span(text: &str, start: usize) -> &str {
             _ => {}
         }
         if !byte.is_ascii_whitespace() {
+            quoted_key_colon_end = (byte == b':' && closed_quoted_token).then_some(index + 1);
+            closed_quoted_token = false;
             token = byte;
         }
     }
