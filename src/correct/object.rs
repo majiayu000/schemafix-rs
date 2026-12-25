@@ -26,7 +26,7 @@ pub(super) fn correct(
             if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
                 && let Some(map) = child_schema.as_object()
             {
-                if super::enum_only(map) {
+                if super::enum_only(map) || (child.is_string() && super::typed_string_enum(map)) {
                     super::enum_::correct_child(c, child, child_schema, || path.child_key(name));
                 } else if !super::assertion_only(map)
                     && !super::leaf_type(map)

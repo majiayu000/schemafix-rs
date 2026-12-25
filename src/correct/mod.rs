@@ -193,6 +193,16 @@ fn enum_only(keywords: &serde_json::Map<String, Value>) -> bool {
             .all(|key| key == "enum" || is_annotation(key))
 }
 
+/// Once a string is accepted by an explicitly string-typed enum, only
+/// case matching can correct it. Other value types still need coercion.
+fn typed_string_enum(keywords: &serde_json::Map<String, Value>) -> bool {
+    keywords.get("type").and_then(Value::as_str) == Some("string")
+        && keywords.contains_key("enum")
+        && keywords
+            .keys()
+            .all(|key| key == "type" || key == "enum" || is_validation_only_keyword(key))
+}
+
 /// A declared type or union with no other correction-driving keywords.
 fn leaf_type(keywords: &serde_json::Map<String, Value>) -> Option<&Value> {
     let declared = keywords.get("type")?;

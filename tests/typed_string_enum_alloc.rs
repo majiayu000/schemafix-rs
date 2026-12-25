@@ -1,0 +1,92 @@
+use schemafix::FixKind;
+use schemafix::{Fixer, Outcome};
+use serde_json::json;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+struct Measure;
+thread_local! {
+    static ALLOCATIONS: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+fn count_allocation() {
+    let _ = ALLOCATIONS.try_with(|count| {
+        if let Some(n) = count.get() {
+            count.set(Some(n + 1));
+        }
+    });
+}
+
+unsafe impl GlobalAlloc for Measure {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count_allocation();
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        count_allocation();
+        unsafe { System.realloc(ptr, layout, size) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOC: Measure = Measure;
+
+fn measured(fixer: &Fixer, input: &str) -> (Outcome, usize) {
+    ALLOCATIONS.with(|count| count.set(Some(0)));
+    let out = fixer.fix(input);
+    (out, ALLOCATIONS.with(|count| count.replace(None)).unwrap())
+}
+
+#[test]
+fn matching_typed_string_enums_skip_unused_paths() {
+    let input = json!({
+      "rows": vec![json!({"é/~":"TEXT","extra":"UP","count":"7"});1024],
+      "strings": vec!["TEXT";1024]
+    })
+    .to_string();
+    let schema = |e| {
+        json!({"properties":{
+          "rows":{"items":{"properties":{"é/~":e,"count":{"type":"integer"}},"additionalProperties":e}},
+          "strings":{"items":e}
+        }})
+    };
+    let control = Fixer::new(&schema(json!({"type":"string","minLength":1}))).unwrap();
+    let typed = Fixer::new(&schema(
+        json!({"type":"string","enum":["TEXT","UP"],"minLength":1}),
+    ))
+    .unwrap();
+    let (before, baseline) = measured(&control, &input);
+    let (after, actual) = measured(&typed, &input);
+    assert!(matches!(after, Outcome::Fixed { .. }));
+    assert_eq!(after.value(), before.value());
+    assert_eq!(after.fixes(), before.fixes());
+    assert_eq!(after.fixes().len(), 1024);
+    eprintln!("typed string enum allocations: {actual}; matching leaf control: {baseline}");
+    assert_eq!(actual, baseline);
+}
+
+#[test]
+fn typed_enum_keeps_case_unwrap_number_and_validation() {
+    let typed =
+        Fixer::new(&json!({"items":{"type":"string","enum":["TEXT","7","UP","on","ON"]}})).unwrap();
+    let out = typed.fix(r#"["text",["up"],7,"ON","On","no"]"#);
+    assert!(matches!(out, Outcome::Invalid { .. }));
+    assert_eq!(
+        out.value(),
+        Some(&json!(["TEXT", "UP", "7", "ON", "On", "no"]))
+    );
+    assert_eq!(
+        out.fixes().iter().map(|f| f.kind).collect::<Vec<_>>(),
+        vec![
+            FixKind::EnumCase,
+            FixKind::UnwrapSingleton,
+            FixKind::EnumCase,
+            FixKind::NumberToString
+        ]
+    );
+}
