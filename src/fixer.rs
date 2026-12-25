@@ -79,18 +79,21 @@ impl Fixer {
         };
         // A value that already validates is never touched by schema corrections.
         if !self.validator.is_valid(&value) {
-            let mut corrector = Corrector::new(&self.schema, &self.opts, &self.branches);
+            let prefix_len = fixes.len();
+            let prefix_capacity = fixes.capacity();
+            // Continue the existing parsing audit rather than collecting
+            // corrections in a second buffer and appending them afterward.
+            let mut corrector =
+                Corrector::new(&self.schema, &self.opts, &self.branches).with_fixes(fixes);
             corrector.correct(&mut value, &self.schema, &JsonPointer::root());
-            // The first check already rejected this value. Only schema fixes
-            // can have changed it since then (not earlier parsing fixes).
-            let corrections = corrector.into_fixes();
-            let unchanged = corrections.is_empty();
-            if fixes.is_empty() {
-                // A valid parse has no audit prefix to preserve; move the
-                // correction buffer instead of allocating a second one.
-                fixes = corrections;
-            } else {
-                fixes.extend(corrections);
+            fixes = corrector.into_fixes();
+            // Earlier parsing fixes precede the first validation check.
+            let unchanged = fixes.len() == prefix_len;
+            if prefix_len != 0 && fixes.len() > prefix_capacity {
+                // A large appended correction list previously grew the parse
+                // buffer directly to fit. Avoid retaining a nearly empty
+                // extra doubling when incremental recording crosses a boundary.
+                fixes.shrink_to(fixes.len().max(prefix_capacity.saturating_mul(2)));
             }
             if unchanged || !self.validator.is_valid(&value) {
                 let errors = self.violations(&value);
