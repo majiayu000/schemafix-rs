@@ -148,7 +148,7 @@ fn correct_branches(
         let mut candidate = value.clone();
         let mut trial = c.trial();
         trial.correct(&mut candidate, branch, path);
-        let fixes = trial.into_fixes();
+        let mut fixes = trial.into_fixes();
         // The original branch check already rejected this value. A trial
         // with no recorded correction cannot change that result.
         if fixes.is_empty() || !check.is_valid(&candidate) {
@@ -167,9 +167,9 @@ fn correct_branches(
         if c.fixes.is_empty() {
             c.fixes = fixes;
         } else {
-            for fix in fixes {
-                c.record(fix);
-            }
+            // Reserve for the complete accepted list in one operation.
+            // Keep earlier parsing and correction records ahead of this trial.
+            c.fixes.append(&mut fixes);
         }
         return;
     }
