@@ -167,9 +167,26 @@ fn correct_branches(
         if c.fixes.is_empty() {
             c.fixes = fixes;
         } else {
-            // Reserve for the complete accepted list in one operation.
-            // Keep earlier parsing and correction records ahead of this trial.
-            c.fixes.append(&mut fixes);
+            // Reserve once for the capacity sequential pushes would have
+            // reached. Reserving only the final length could force an early
+            // reallocation if a later sibling adds another correction.
+            let capacity = c.fixes.capacity();
+            let desired = c.fixes.len().checked_add(fixes.len()).and_then(|needed| {
+                let mut target = capacity;
+                while target < needed {
+                    target = target.checked_mul(2)?;
+                }
+                (target <= isize::MAX as usize / std::mem::size_of::<Fix>()).then_some(target)
+            });
+            if let Some(target) = desired {
+                c.fixes.reserve_exact(target - c.fixes.len());
+                c.fixes.append(&mut fixes);
+            } else {
+                // Let ordinary Vec growth handle capacity overflow.
+                for fix in fixes {
+                    c.record(fix);
+                }
+            }
         }
         return;
     }

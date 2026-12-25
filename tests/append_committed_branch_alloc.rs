@@ -107,3 +107,42 @@ fn preceding_corrections_and_rejected_trials_keep_their_audit_order() {
         }
     }
 }
+
+#[test]
+fn accepted_branch_preserves_capacity_for_later_sibling_correction() {
+    let array = json!({"type":"array","items":{"type":"boolean"}});
+    let direct = Fixer::new(&json!({
+        "type":"object",
+        "properties":{"a":array,"b":array,"c":{"type":"boolean"}}
+    }))
+    .unwrap();
+    for keyword in ["anyOf", "oneOf"] {
+        let branched = Fixer::new(&json!({
+            "type":"object",
+            "properties":{"a":array,"b":{(keyword):[array,{"type":"object"}]},"c":{"type":"boolean"}}
+        })).unwrap();
+        for previous in [1, 3, 4, 5, 7, 9] {
+            for trial in [2, 3, 4, 8, 17, 63] {
+                let raw = json!({"a":vec!["TRUE";previous],"b":vec!["FALSE";trial],"c":"TRUE"})
+                    .to_string();
+                let (
+                    Outcome::Fixed { value, fixes },
+                    Outcome::Fixed {
+                        value: expected_value,
+                        fixes: expected_fixes,
+                    },
+                ) = (branched.fix(&raw), direct.fix(&raw))
+                else {
+                    panic!("expected fixed values");
+                };
+                assert_eq!(value, expected_value);
+                assert_eq!(fixes, expected_fixes);
+                assert_eq!(
+                    fixes.capacity(),
+                    expected_fixes.capacity(),
+                    "{keyword} previous={previous} trial={trial}"
+                );
+            }
+        }
+    }
+}
