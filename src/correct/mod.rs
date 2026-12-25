@@ -27,7 +27,7 @@ pub(crate) struct Corrector<'a> {
     opts: &'a FixOptions,
     resources: &'a Resources,
     draft: jsonschema::Draft,
-    reference_cache: HashMap<usize, Option<&'a Value>>,
+    reference_cache: HashMap<usize, Option<(&'a Value, &'a Value)>>,
     fixes: Vec<Fix>,
 }
 
@@ -83,9 +83,8 @@ impl<'a> Corrector<'a> {
             return;
         }
         if ref_depth < MAX_REF_DEPTH
-            && let Some(target) = self.reference_target(schema)
+            && let Some((target, base)) = self.reference_target(schema)
         {
-            let base = self.resources.reference_base(self.root, schema);
             self.correct_at_depth(value, target, path, ref_depth + 1, base);
         }
         // Match validation semantics in drafts where a reference replaces
@@ -134,10 +133,10 @@ impl<'a> Corrector<'a> {
         }
     }
 
-    fn reference_target(&mut self, schema: &Value) -> Option<&'a Value> {
+    fn reference_target(&mut self, schema: &Value) -> Option<(&'a Value, &'a Value)> {
         let raw = schema.get("$ref")?.as_str()?.strip_prefix('#')?;
         if raw.is_empty() {
-            return Some(self.root);
+            return Some((self.root, self.root));
         }
         // Pointer lookup can allocate while unescaping tokens, encoded
         // fragments allocate on decoding, and named lookup walks the resource.
@@ -146,15 +145,21 @@ impl<'a> Corrector<'a> {
             .reference_cache
             .entry(std::ptr::from_ref(schema) as usize)
             .or_insert_with(|| {
-                if !raw.as_bytes().contains(&b'%') && raw.starts_with('/') {
-                    return self.root.pointer(raw);
-                }
-                let fragment = refs::local_fragment(schema)?;
-                if fragment.is_empty() || fragment.starts_with('/') {
-                    self.root.pointer(&fragment)
+                let target = if !raw.as_bytes().contains(&b'%') && raw.starts_with('/') {
+                    self.root.pointer(raw)
                 } else {
-                    refs::static_anchor(self.root, &fragment, self.draft)
-                }
+                    let fragment = refs::local_fragment(schema)?;
+                    if fragment.is_empty() || fragment.starts_with('/') {
+                        self.root.pointer(&fragment)
+                    } else {
+                        refs::static_anchor(self.root, &fragment, self.draft)
+                    }
+                }?;
+                // The resource containing a resolved target is also stable
+                // for this scoped corrector. Cache it with the target instead
+                // of decoding and walking the pointer again on each visit.
+                let base = self.resources.reference_base(self.root, schema);
+                Some((target, base))
             })
     }
 
