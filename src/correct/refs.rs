@@ -50,8 +50,10 @@ impl Resources {
     }
 
     pub(super) fn reference_base<'a>(&self, root: &'a Value, schema: &Value) -> &'a Value {
-        if self.roots.len() > 1 {
-            return containing_resource(root, schema, |node| self.draft(node).is_some());
+        if self.roots.len() > 1
+            && let Some(fragment) = local_fragment(schema)
+        {
+            return containing_resource(root, &fragment, |node| self.draft(node).is_some());
         }
         root
     }
@@ -91,12 +93,11 @@ pub(super) fn local_fragment(schema: &Value) -> Option<Cow<'_, str>> {
 }
 
 /// Embedded resources can inherit a non-default dialect from an ancestor.
-fn target_in<'a>(root: &'a Value, schema: &Value, draft: Draft) -> Option<&'a Value> {
-    let fragment = local_fragment(schema)?;
+fn target_in<'a>(root: &'a Value, fragment: &str, draft: Draft) -> Option<&'a Value> {
     if fragment.is_empty() || fragment.starts_with('/') {
-        return root.pointer(&fragment);
+        return root.pointer(fragment);
     }
-    static_anchor(root, &fragment, draft.detect(root))
+    static_anchor(root, fragment, draft.detect(root))
 }
 
 pub(super) fn static_anchor<'a>(root: &'a Value, name: &str, draft: Draft) -> Option<&'a Value> {
@@ -130,12 +131,12 @@ pub(super) fn static_anchor<'a>(root: &'a Value, name: &str, draft: Draft) -> Op
 // without visiting Row as a correction node. Use the innermost such base.
 fn containing_resource<'a>(
     root: &'a Value,
-    schema: &Value,
+    pointer: &str,
     is_resource: impl Fn(&Value) -> bool,
 ) -> &'a Value {
-    let Some(pointer) = local_fragment(schema).filter(|p| p.starts_with('/')) else {
+    if !pointer.starts_with('/') {
         return root;
-    };
+    }
     pointer
         .rmatch_indices('/')
         .filter_map(|(i, _)| root.pointer(&pointer[..i]))
@@ -196,9 +197,13 @@ fn resolve_visiting<'a>(
             resource = current;
         }
         visit(current, draft);
-        match target_in(resource, current, draft) {
+        // Decode each hop once for both target and containing-resource lookup.
+        let Some(fragment) = local_fragment(current) else {
+            return (resource, current, draft);
+        };
+        match target_in(resource, &fragment, draft) {
             Some(next) => {
-                resource = containing_resource(resource, current, |node| {
+                resource = containing_resource(resource, &fragment, |node| {
                     starts_resource(draft.detect(node), node)
                 });
                 draft = draft.detect(resource);
