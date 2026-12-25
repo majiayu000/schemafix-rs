@@ -445,7 +445,9 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
         if !beside_colon
             && !prev.is_ascii_whitespace()
             && !matches!(prev, b'{' | b'[' | b',' | b'"' | b'}' | b']')
-            && !((text[index..].starts_with("/*") || text[index..].starts_with("//"))
+            && !((text[index..].starts_with("/*")
+                || text[index..].starts_with("//")
+                || text[index..].starts_with('#'))
                 && scalar_before(text, index))
         {
             return None;
@@ -461,9 +463,9 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
     }
 }
 
-/// A complete unquoted JSON scalar can also directly precede a slash comment.
+/// A complete unquoted JSON scalar can also directly precede a comment.
 /// Require an array/object value boundary, not a suffix of an unquoted word
-/// or URL, so ordinary slash-containing data retains its existing treatment.
+/// or URL, so ordinary slash- or hash-containing data retains its existing treatment.
 fn scalar_before(text: &str, index: usize) -> bool {
     let prefix = &text[..index];
     let start = prefix
@@ -475,10 +477,13 @@ fn scalar_before(text: &str, index: usize) -> bool {
         return false;
     };
     matches!(boundary, '[' | ':' | ',')
-        && matches!(
-            serde_json::from_str::<Value>(&prefix[start..]),
-            Ok(Value::Null | Value::Bool(_) | Value::Number(_))
-        )
+        && match serde_json::from_str::<Value>(&prefix[start..]) {
+            Ok(Value::Null | Value::Bool(_)) => true,
+            // The repairer's number scanner accepts adjacent slash comments,
+            // but treats a directly adjacent hash as unquoted string data.
+            Ok(Value::Number(_)) => text.as_bytes()[index] != b'#',
+            _ => false,
+        }
 }
 
 #[cfg(test)]
