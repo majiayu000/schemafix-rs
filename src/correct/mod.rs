@@ -43,6 +43,12 @@ impl<'a> Corrector<'a> {
         }
     }
 
+    /// Continue recording into the parsing audit buffer on committed descent.
+    pub(crate) fn with_fixes(mut self, fixes: Vec<Fix>) -> Self {
+        self.fixes = fixes;
+        self
+    }
+
     pub(crate) fn into_fixes(self) -> Vec<Fix> {
         self.fixes
     }
