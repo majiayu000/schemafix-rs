@@ -73,8 +73,9 @@ pub(super) fn correct(
     };
     let leaf_type = super::leaf_type(items_keywords);
     let enum_only = super::enum_only(items_keywords);
+    let typed_string_enum = super::typed_string_enum(items_keywords);
     for (index, item) in items.iter_mut().enumerate().skip(prefix_len) {
-        if enum_only {
+        if enum_only || (typed_string_enum && item.is_string()) {
             super::enum_::correct_child(c, item, items_schema, || path.child_index(index));
             continue;
         }
