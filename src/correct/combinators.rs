@@ -115,7 +115,13 @@ fn correct_branches(
         {
             continue;
         }
-        if branch.as_object().is_some_and(super::enum_only) {
+        // A string already satisfies an explicit string type. In a branch
+        // with only enum and assertion/annotation siblings, the same
+        // unique case match is the only possible correction. Validate the
+        // corrected candidate against all assertions before committing.
+        if branch.as_object().is_some_and(|keywords| {
+            super::enum_only(keywords) || (value.is_string() && super::typed_string_enum(keywords))
+        }) {
             let Some(corrected) = super::enum_::matching_enum_string(value, branch) else {
                 continue;
             };
