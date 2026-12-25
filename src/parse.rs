@@ -408,6 +408,7 @@ fn bracket_span(text: &str, start: usize) -> &str {
             && let Some(end) = if single_quote_end == Some(index)
                 || key_colon_end == Some(index)
                 || (skip_to != 0 && skip_to == index)
+                || (expecting_key && comment_before_key_colon(rest, index))
             {
                 // A recognized single-quoted token, like a double-quoted
                 // one, may be followed immediately by a comment. Do not
@@ -459,6 +460,28 @@ fn bracket_span(text: &str, start: usize) -> &str {
         }
     }
     rest
+}
+
+/// A slash comment may sit between a plain unquoted key and its colon.
+/// Require the complete comment sequence and an explicit colon, so this
+/// does not change extraction of slash-containing values or unknown tokens.
+fn comment_before_key_colon(text: &str, index: usize) -> bool {
+    let tail = &text[index..];
+    if !tail.starts_with("/*") && !tail.starts_with("//") {
+        return false;
+    }
+    let prefix = &text[..index];
+    let start = prefix
+        .rfind(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-')))
+        .map_or(0, |i| i + prefix[i..].chars().next().unwrap().len_utf8());
+    if start == index || !prefix[..start].trim_end().ends_with(['{', ',']) {
+        return false;
+    }
+    let mut rest = tail;
+    while let Some(end) = comment_end(rest, 0) {
+        rest = rest[end..].trim_start();
+    }
+    rest.starts_with(':')
 }
 
 /// Skip standalone comments that the syntax repairer will strip. In
