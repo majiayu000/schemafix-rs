@@ -156,8 +156,14 @@ fn correct_branches(
             continue;
         }
         *value = candidate;
-        for fix in fixes {
-            c.record(fix);
+        // An accepted first trial already owns the complete audit. Move
+        // that buffer rather than growing a second vector while it is live.
+        if c.fixes.is_empty() {
+            c.fixes = fixes;
+        } else {
+            for fix in fixes {
+                c.record(fix);
+            }
         }
         return;
     }
