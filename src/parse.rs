@@ -384,7 +384,10 @@ fn bracket_span(text: &str, start: usize) -> &str {
     // inline at those depths, leaving deeper malformed input to repair.
     let mut object_levels = [false; 128];
     let mut expecting_key = false;
-    let mut key_start = 0;
+    // First non-trivia byte of the current key. Remember it once so
+    // repeated comments or malformed slash-containing text do not rescan
+    // the growing prefix.
+    let mut key_start = None;
     for (index, byte) in rest.bytes().enumerate() {
         if index < skip_to {
             continue;
@@ -409,7 +412,8 @@ fn bracket_span(text: &str, start: usize) -> &str {
             && let Some(end) = if single_quote_end == Some(index)
                 || key_colon_end == Some(index)
                 || (skip_to != 0 && skip_to == index)
-                || (expecting_key && comment_before_key_colon(rest, key_start, index))
+                || (expecting_key
+                    && key_start.is_some_and(|start| comment_before_key_colon(rest, start, index)))
             {
                 // A recognized single-quoted token, like a double-quoted
                 // one, may be followed immediately by a comment. Do not
@@ -423,13 +427,18 @@ fn bracket_span(text: &str, start: usize) -> &str {
                 comment_end(rest, index)
             }
         {
-            // Comments before a key are trivia, just like whitespace.
-            // Do not advance this boundary past an actual key token.
-            if expecting_key && rest[key_start..index].trim().is_empty() {
-                key_start = end;
-            }
             skip_to = end;
             continue;
+        }
+        // A recognized comment was skipped above. Like whitespace, it
+        // cannot start a key. Only inspect a Unicode character at its
+        // leading byte so slicing remains valid.
+        if expecting_key
+            && key_start.is_none()
+            && rest.is_char_boundary(index)
+            && !rest[index..].chars().next().unwrap().is_whitespace()
+        {
+            key_start = Some(index);
         }
         match byte {
             b'"' => quote = byte,
@@ -442,11 +451,11 @@ fn bracket_span(text: &str, start: usize) -> &str {
                 }
                 depth += 1;
                 expecting_key = byte == b'{' && depth <= object_levels.len();
-                key_start = index + 1;
+                key_start = None;
             }
             b',' => {
                 expecting_key = depth > 0 && object_levels.get(depth - 1).copied().unwrap_or(false);
-                key_start = index + 1;
+                key_start = None;
             }
             b'}' | b']' => {
                 expecting_key = false;
@@ -478,10 +487,13 @@ fn comment_before_key_colon(text: &str, key_start: usize, index: usize) -> bool 
     if !tail.starts_with("/*") && !tail.starts_with("//") {
         return false;
     }
-    let key = text[key_start..index].trim_start();
+    let key = &text[key_start..index];
     if key.is_empty()
+        // Reject a malformed suffix locally instead of rescanning a long
+        // plain prefix on each later slash.
         || !key
             .chars()
+            .rev()
             .all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.'))
     {
         return false;
