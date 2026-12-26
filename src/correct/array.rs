@@ -26,10 +26,10 @@ pub(super) fn unwrap_singleton(
     ));
 }
 
-pub(super) fn correct(
-    c: &mut Corrector<'_>,
+pub(super) fn correct<'a>(
+    c: &mut Corrector<'a>,
     value: &mut Value,
-    schema: &Value,
+    schema: &'a Value,
     types: &[&str],
     path: &JsonPointer,
 ) {

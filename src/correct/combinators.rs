@@ -54,10 +54,10 @@ fn collect(root: &Value, node: &Value, found: &mut HashMap<usize, Option<jsonsch
     }
 }
 
-pub(super) fn correct(
-    c: &mut Corrector<'_>,
+pub(super) fn correct<'a>(
+    c: &mut Corrector<'a>,
     value: &mut Value,
-    schema: &Value,
+    schema: &'a Value,
     path: &JsonPointer,
 ) {
     for (keyword, exactly_one) in KEYWORDS {
@@ -67,10 +67,10 @@ pub(super) fn correct(
     }
 }
 
-fn correct_branches(
-    c: &mut Corrector<'_>,
+fn correct_branches<'a>(
+    c: &mut Corrector<'a>,
     value: &mut Value,
-    branches: &[Value],
+    branches: &'a [Value],
     exactly_one: bool,
     path: &JsonPointer,
 ) {
