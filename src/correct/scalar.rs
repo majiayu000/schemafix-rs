@@ -1,5 +1,7 @@
 //! String → null / boolean / number conversions driven by `type`.
 
+use std::sync::OnceLock;
+
 use serde_json::{Number, Value};
 
 use super::Corrector;
@@ -96,7 +98,11 @@ fn exact_whole_number(text: &str, number: &Number) -> Option<i64> {
 fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
     // Only arbitrary_precision can store u128::MAX. In that mode, compare the
     // retained decimal directly, since as_f64() may round an exact Number.
-    if Number::from_u128(u128::MAX).is_some() {
+    // The dependency's unified feature set cannot change while this
+    // process runs. Probe once: constructing the sentinel Number allocates
+    // its decimal string in arbitrary_precision builds.
+    static ARBITRARY_PRECISION: OnceLock<bool> = OnceLock::new();
+    if *ARBITRARY_PRECISION.get_or_init(|| Number::from_u128(u128::MAX).is_some()) {
         // Parsing can lowercase E and insert an exponent's optional + sign.
         return equivalent_decimal_spelling(text, &number.to_string());
     }
