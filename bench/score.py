@@ -41,7 +41,7 @@ def percentile(sorted_ns, q):
 
 def score_tool(path, cases, validators):
     outputs = {r["id"]: r["output"] for r in map(json.loads, path.open())}
-    totals = defaultdict(int)
+    totals = dict.fromkeys(("value_cases", "passed", "correct", "wrong_fix", "reject_cases"), 0)
     per_category = defaultdict(lambda: [0, 0, 0])  # correct, wrong, total
     for case in cases:
         out = outputs[case["id"]]
@@ -60,7 +60,7 @@ def score_tool(path, cases, validators):
         cat[0] += ok
         cat[1] += wrong
         cat[2] += 1
-    return dict(totals), {f"{g}/{c}": v for (g, c), v in per_category.items()}
+    return totals, {f"{g}/{c}": v for (g, c), v in per_category.items()}
 
 
 def by_group(samples, cases):
@@ -115,8 +115,9 @@ def main() -> None:
     (args.results / "summary.json").write_text(json.dumps(summary, indent=2))
     for tool, s in summary.items():
         t, tm = s["totals"], s["timing"]
+        passed = f"{t['passed']}/{t['value_cases']}" if t["value_cases"] else "n/a"
         print(
-            f"{tool:24} pass {t['passed']}/{t['value_cases']}  correct {t['correct']}/{len(cases)}"
+            f"{tool:24} pass {passed}  correct {t['correct']}/{len(cases)}"
             f"  wrong {t['wrong_fix']}  {tm['ops_per_sec']:>9.0f} ops/s  {tm['mb_per_sec']:7.2f} MB/s"
             f"  p50 {tm['p50_us']:8.1f}us  p99 {tm['p99_us']:8.1f}us"
         )
