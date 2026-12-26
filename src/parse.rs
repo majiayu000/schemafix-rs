@@ -472,7 +472,7 @@ fn comment_before_key_colon(text: &str, index: usize) -> bool {
     }
     let prefix = &text[..index];
     let start = prefix
-        .rfind(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-')))
+        .rfind(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.')))
         .map_or(0, |i| i + prefix[i..].chars().next().unwrap().len_utf8());
     if start == index || !prefix[..start].trim_end().ends_with(['{', ',']) {
         return false;
