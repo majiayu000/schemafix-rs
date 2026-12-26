@@ -41,7 +41,7 @@ unsafe impl GlobalAlloc for Measure {
 static ALLOC: Measure = Measure;
 
 #[test]
-fn warmed_numeric_corrections_need_no_repeated_precision_capability_probe() {
+fn warmed_numeric_corrections_need_no_temporary_spelling_or_capability_probe() {
     // Downstream feature unification, even though schemafix itself does not
     // declare an arbitrary_precision feature:
     // cargo test --features serde_json/arbitrary_precision --test precision_capability_alloc
@@ -72,8 +72,8 @@ fn warmed_numeric_corrections_need_no_repeated_precision_capability_probe() {
         }
         eprintln!("numeric corrections={N} allocation requests={count} total bytes={bytes}");
         assert!(
-            count < N * 7 + 256,
-            "repeated capability probe allocated a number per conversion: {count}"
+            count < N * 6 + 256,
+            "temporary spelling or capability probe allocated per conversion: {count}"
         );
     }
 }
