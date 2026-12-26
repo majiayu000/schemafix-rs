@@ -28,6 +28,7 @@ pub(crate) struct Corrector<'a> {
     resources: &'a Resources,
     draft: jsonschema::Draft,
     reference_cache: HashMap<usize, Option<(&'a Value, &'a Value)>>,
+    default_cache: HashMap<usize, Option<&'a Value>>,
     fixes: Vec<Fix>,
 }
 
@@ -39,6 +40,7 @@ impl<'a> Corrector<'a> {
             resources,
             draft: resources.draft(root).expect("compiled schema resource"),
             reference_cache: HashMap::new(),
+            default_cache: HashMap::new(),
             fixes: Vec::new(),
         }
     }
@@ -53,17 +55,17 @@ impl<'a> Corrector<'a> {
         self.fixes
     }
 
-    pub(crate) fn correct(&mut self, value: &mut Value, schema: &Value, path: &JsonPointer) {
+    pub(crate) fn correct(&mut self, value: &mut Value, schema: &'a Value, path: &JsonPointer) {
         self.correct_at_depth(value, schema, path, 0, self.root);
     }
 
     fn correct_at_depth(
         &mut self,
         value: &mut Value,
-        schema: &Value,
+        schema: &'a Value,
         path: &JsonPointer,
         ref_depth: usize,
-        base: &Value,
+        base: &'a Value,
     ) {
         let resource = if self.resources.draft(schema).is_some() {
             schema
@@ -161,6 +163,19 @@ impl<'a> Corrector<'a> {
                 let base = self.resources.reference_base(self.root, schema);
                 Some((target, base))
             })
+    }
+
+    fn required_default(&mut self, schema: &'a Value) -> Option<&'a Value> {
+        if schema.get("$ref").is_none() {
+            return schema.get("default");
+        }
+        // The schema is immutable and defaults depend on this resource's
+        // dialect and base, not on the current instance. Cache both successful
+        // and unsuccessful reference chains for repeated missing properties.
+        *self
+            .default_cache
+            .entry(std::ptr::from_ref(schema) as usize)
+            .or_insert_with(|| refs::required_default(self.root, schema, self.draft))
     }
 
     fn record(&mut self, fix: Fix) {

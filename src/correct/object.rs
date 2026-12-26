@@ -2,13 +2,13 @@
 
 use serde_json::{Map, Value};
 
-use super::{Corrector, refs};
+use super::Corrector;
 use crate::fix::{Fix, FixKind, JsonPointer};
 
-pub(super) fn correct(
-    c: &mut Corrector<'_>,
+pub(super) fn correct<'a>(
+    c: &mut Corrector<'a>,
     value: &mut Value,
-    schema: &Value,
+    schema: &'a Value,
     path: &JsonPointer,
 ) {
     let Some(object) = value.as_object_mut() else {
@@ -46,11 +46,11 @@ pub(super) fn correct(
     }
 }
 
-fn fill_defaults(
-    c: &mut Corrector<'_>,
+fn fill_defaults<'a>(
+    c: &mut Corrector<'a>,
     object: &mut Map<String, Value>,
-    schema: &Value,
-    properties: Option<&Map<String, Value>>,
+    schema: &'a Value,
+    properties: Option<&'a Map<String, Value>>,
     path: &JsonPointer,
 ) {
     let (Some(required), Some(properties)) =
@@ -65,7 +65,7 @@ fn fill_defaults(
         let Some(property) = properties.get(name) else {
             continue;
         };
-        let Some(default) = refs::required_default(c.root, property, c.draft) else {
+        let Some(default) = c.required_default(property) else {
             continue;
         };
         insert_default(c, object, name, default, path);
