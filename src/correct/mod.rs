@@ -22,13 +22,18 @@ use crate::fixer::FixOptions;
 /// Maximum number of `$ref` / `allOf` hops followed without descending into the value.
 const MAX_REF_DEPTH: usize = 32;
 
+// Include the resource root: one schema pointer can be visited from more than
+// one resource during reference descent.
+type ScopedKey = (usize, usize);
+type ReferenceCache<'a> = HashMap<ScopedKey, Option<(&'a Value, &'a Value)>>;
+
 pub(crate) struct Corrector<'a> {
     root: &'a Value,
     opts: &'a FixOptions,
     resources: &'a Resources,
     draft: jsonschema::Draft,
-    reference_cache: HashMap<usize, Option<(&'a Value, &'a Value)>>,
-    default_cache: HashMap<usize, Option<&'a Value>>,
+    reference_cache: ReferenceCache<'a>,
+    default_cache: HashMap<ScopedKey, Option<&'a Value>>,
     fixes: Vec<Fix>,
 }
 
@@ -78,10 +83,15 @@ impl<'a> Corrector<'a> {
             let mut nested = Corrector::new(resource, self.opts, self.resources);
             // This descent is committed, unlike a combinator trial. Move the
             // existing audit buffer into its scoped corrector and back.
-            // Only the reference cache and dialect need fresh scope.
+            // Cache entries are keyed by resource as well as schema, so
+            // reuse these too across repeated committed resource visits.
             nested.fixes = std::mem::take(&mut self.fixes);
+            nested.reference_cache = std::mem::take(&mut self.reference_cache);
+            nested.default_cache = std::mem::take(&mut self.default_cache);
             nested.correct_at_depth(value, schema, path, ref_depth, resource);
-            self.fixes = nested.into_fixes();
+            self.reference_cache = nested.reference_cache;
+            self.default_cache = nested.default_cache;
+            self.fixes = nested.fixes;
             return;
         }
         if ref_depth < MAX_REF_DEPTH
@@ -145,7 +155,10 @@ impl<'a> Corrector<'a> {
         // Reuse the result when this schema visits repeated items.
         *self
             .reference_cache
-            .entry(std::ptr::from_ref(schema) as usize)
+            .entry((
+                std::ptr::from_ref(self.root) as usize,
+                std::ptr::from_ref(schema) as usize,
+            ))
             .or_insert_with(|| {
                 let target = if !raw.as_bytes().contains(&b'%') && raw.starts_with('/') {
                     self.root.pointer(raw)
@@ -174,7 +187,10 @@ impl<'a> Corrector<'a> {
         // and unsuccessful reference chains for repeated missing properties.
         *self
             .default_cache
-            .entry(std::ptr::from_ref(schema) as usize)
+            .entry((
+                std::ptr::from_ref(self.root) as usize,
+                std::ptr::from_ref(schema) as usize,
+            ))
             .or_insert_with(|| refs::required_default(self.root, schema, self.draft))
     }
 
