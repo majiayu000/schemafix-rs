@@ -1,6 +1,6 @@
 //! String → null / boolean / number conversions driven by `type`.
 
-use std::sync::OnceLock;
+use std::{fmt, sync::OnceLock};
 
 use serde_json::{Number, Value};
 
@@ -104,7 +104,7 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
     static ARBITRARY_PRECISION: OnceLock<bool> = OnceLock::new();
     if *ARBITRARY_PRECISION.get_or_init(|| Number::from_u128(u128::MAX).is_some()) {
         // Parsing can lowercase E and insert an exponent's optional + sign.
-        return equivalent_decimal_spelling(text, &number.to_string());
+        return equivalent_decimal_spelling(text, number);
     }
     // The shortest float representation can hide rounding of large integers.
     // Render integral floats in full; ordinary fractions use JSON's decimal form.
@@ -126,17 +126,43 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
     }
 }
 
-// A valid JSON number contains at most one exponent marker. Compare the
-// borrowed mantissas and exponents, accepting only the same spelling
-// changes as the parser (E/e and an optional plus).
-fn equivalent_decimal_spelling(left: &str, right: &str) -> bool {
-    fn parts(text: &str) -> (&str, Option<&str>) {
-        match text.split_once(['E', 'e']) {
-            Some((mantissa, exp)) => (mantissa, Some(exp.strip_prefix('+').unwrap_or(exp))),
-            None => (text, None),
+// Compare Number's display directly without constructing a temporary
+// String. Normalize only the exponent marker and optional plus sign;
+// maintain the state across formatter chunks.
+fn equivalent_decimal_spelling(text: &str, number: &Number) -> bool {
+    fn normalized(byte: u8, after_exponent: &mut bool) -> Option<u8> {
+        let skip = *after_exponent && byte == b'+';
+        *after_exponent = matches!(byte, b'E' | b'e');
+        (!skip).then_some(if byte == b'E' { b'e' } else { byte })
+    }
+
+    struct Compare<I> {
+        expected: I,
+        after_exponent: bool,
+    }
+
+    impl<I: Iterator<Item = u8>> fmt::Write for Compare<I> {
+        fn write_str(&mut self, chunk: &str) -> fmt::Result {
+            for byte in chunk.bytes() {
+                if let Some(byte) = normalized(byte, &mut self.after_exponent)
+                    && self.expected.next() != Some(byte)
+                {
+                    return Err(fmt::Error);
+                }
+            }
+            Ok(())
         }
     }
-    parts(left) == parts(right)
+
+    let mut after_exponent = false;
+    let expected = text
+        .bytes()
+        .filter_map(|byte| normalized(byte, &mut after_exponent));
+    let mut compare = Compare {
+        expected,
+        after_exponent: false,
+    };
+    fmt::write(&mut compare, format_args!("{number}")).is_ok() && compare.expected.next().is_none()
 }
 
 fn decimal_digits(text: &str) -> impl Iterator<Item = u8> + '_ {
