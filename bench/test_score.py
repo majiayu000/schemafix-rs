@@ -13,7 +13,7 @@ WEATHER = {"location": "test", "unit": "celsius", "days": 1, "include_hourly": F
 
 
 class ScoreSubsetTests(unittest.TestCase):
-    def score(self, rows):
+    def run_score(self, rows, *, reps=1, samples=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             results = root / "results"
@@ -32,15 +32,51 @@ class ScoreSubsetTests(unittest.TestCase):
             corpus.write_text("".join(json.dumps(row) + "\n" for row in cases))
             (results / "sample.jsonl").write_text("".join(json.dumps(row) + "\n" for row in outputs))
             (results / "sample.timing.json").write_text(json.dumps({
-                "language": "python", "versions": {}, "reps": 1,
-                "bytes_per_pass": 100, "samples_ns": [1000] * len(rows),
+                "language": "python", "versions": {}, "reps": reps,
+                "bytes_per_pass": 100, "samples_ns": [1000] * len(rows) if samples is None else samples,
             }))
             run = subprocess.run(
                 [sys.executable, str(SCORE), "--corpus", str(corpus), "--results", str(results)],
                 capture_output=True, text=True, check=False,
             )
-            self.assertEqual(run.returncode, 0, run.stderr)
-            return run.stdout, json.loads((results / "summary.json").read_text())["sample"]["totals"]
+            summary = results / "summary.json"
+            return run, json.loads(summary.read_text())["sample"] if summary.exists() else None
+
+    def score(self, rows):
+        run, summary = self.run_score(rows)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout, summary["totals"]
+
+    def test_mismatched_timing_samples(self):
+        rows = [("value", WEATHER), ("reject", None)]
+        for count in (2, 5):
+            with self.subTest(count=count):
+                run, summary = self.run_score(rows, reps=2, samples=[1000] * count)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(f"expected 4 timing samples (2 cases x 2 reps), got {count}", run.stderr)
+                self.assertIsNone(summary)
+
+    def test_timing_requires_nonempty_workload(self):
+        for rows, reps, error in (
+            ([], 1, "empty corpus"),
+            ([("value", WEATHER)], 0, "reps must be a positive integer"),
+            ([("value", WEATHER)], 1.5, "reps must be a positive integer"),
+        ):
+            with self.subTest(rows=rows, reps=reps):
+                run, summary = self.run_score(rows, reps=reps, samples=[])
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(error, run.stderr)
+                self.assertIsNone(summary)
+
+    def test_complete_multiple_passes(self):
+        run, summary = self.run_score([("value", WEATHER), ("reject", None)],
+                                      reps=2, samples=[1000, 3000, 2000, 4000])
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(summary["timing"]["calls"], 4)
+        self.assertEqual(summary["timing"]["by_group"], {
+            "syntax": {"p50_us": 2.0, "p99_us": 2.0},
+            "trap": {"p50_us": 4.0, "p99_us": 4.0},
+        })
 
     def test_reject_only(self):
         stdout, totals = self.score([("reject", None), ("reject", WEATHER)])

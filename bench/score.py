@@ -75,7 +75,19 @@ def by_group(samples, cases):
 
 def timing_summary(path, cases):
     t = json.loads(path.read_text())
-    ns = sorted(t["samples_ns"])
+    reps = t["reps"]
+    samples = t["samples_ns"]
+    if not cases:
+        raise ValueError(f"{path}: cannot score timings for an empty corpus")
+    if type(reps) is not int or reps < 1:
+        raise ValueError(f"{path}: reps must be a positive integer")
+    expected = len(cases) * reps
+    if len(samples) != expected:
+        raise ValueError(
+            f"{path}: expected {expected} timing samples ({len(cases)} cases x {reps} reps), "
+            f"got {len(samples)}"
+        )
+    ns = sorted(samples)
     total = sum(ns)
     versions = t["versions"]
     if t["language"] == "rust":
@@ -83,14 +95,14 @@ def timing_summary(path, cases):
     return {
         "language": t["language"],
         "versions": versions,
-        "reps": t["reps"],
+        "reps": reps,
         "calls": len(ns),
         "ops_per_sec": len(ns) / total * 1e9,
-        "mb_per_sec": t["bytes_per_pass"] * t["reps"] / total * 1e3,
+        "mb_per_sec": t["bytes_per_pass"] * reps / total * 1e3,
         "p50_us": percentile(ns, 0.50) / 1e3,
         "p99_us": percentile(ns, 0.99) / 1e3,
         "mean_us": statistics.fmean(ns) / 1e3,
-        "by_group": by_group(t["samples_ns"], cases),
+        "by_group": by_group(samples, cases),
     }
 
 
