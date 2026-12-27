@@ -28,7 +28,7 @@ pub(super) fn correct<'a>(
             {
                 if super::enum_only(map) || (child.is_string() && super::typed_string_enum(map)) {
                     super::enum_::correct_child(c, child, child_schema, || path.child_key(name));
-                } else if super::scalar::correct_string_child(
+                } else if super::scalar::correct_scalar_child(
                     c,
                     child,
                     super::leaf_type(map),
