@@ -82,6 +82,10 @@ pub(super) fn correct<'a>(
         if super::scalar::correct_scalar_child(c, item, leaf_type, || path.child_index(index)) {
             continue;
         }
+        if super::stringified::correct_object_child(c, item, leaf_type, || path.child_index(index))
+        {
+            continue;
+        }
         if leaf_type.is_some_and(|declared| super::matches_leaf_type(declared, item)) {
             continue;
         }

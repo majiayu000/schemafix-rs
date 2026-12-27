@@ -33,6 +33,11 @@ pub(super) fn correct<'a>(
                     child,
                     super::leaf_type(map),
                     || path.child_key(name),
+                ) || super::stringified::correct_object_child(
+                    c,
+                    child,
+                    super::leaf_type(map),
+                    || path.child_key(name),
                 ) {
                     continue;
                 } else if !super::assertion_only(map)

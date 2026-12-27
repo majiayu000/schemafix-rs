@@ -19,6 +19,42 @@ pub(super) fn correct(
     if !wants_container || types.contains(&"string") {
         return;
     }
+    let Some(parsed) = parse_container(text, types) else {
+        return;
+    };
+    let before = std::mem::replace(value, parsed.clone());
+    c.record(Fix::replaced(
+        path,
+        FixKind::ParseStringifiedJson,
+        before,
+        parsed,
+    ));
+}
+
+/// A string child of an object-only leaf cannot need another correction.
+/// Delay allocating its path until parsing succeeds, then move it into audit.
+pub(super) fn correct_object_child(
+    c: &mut Corrector<'_>,
+    value: &mut Value,
+    declared: Option<&Value>,
+    path: impl FnOnce() -> JsonPointer,
+) -> bool {
+    let (Some("object"), Some(text)) = (declared.and_then(Value::as_str), value.as_str()) else {
+        return false;
+    };
+    if let Some(parsed) = parse_container(text, &["object"]) {
+        let before = std::mem::replace(value, parsed.clone());
+        c.record(Fix {
+            path: path(),
+            kind: FixKind::ParseStringifiedJson,
+            before: Some(before),
+            after: Some(parsed),
+        });
+    }
+    true
+}
+
+fn parse_container(text: &str, types: &[&str]) -> Option<Value> {
     // Like top-level input, a stringified document may carry one UTF-8 signature.
     // Strip it only for parsing; the original string remains in the audit.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -30,19 +66,13 @@ pub(super) fn correct(
     if !matches!(first, Some(b'{') if types.contains(&"object"))
         && !matches!(first, Some(b'[') if types.contains(&"array"))
     {
-        return;
+        return None;
     }
     let Ok(parsed) = serde_json::from_str::<Value>(text) else {
-        return;
+        return None;
     };
     if !(parsed.is_object() || parsed.is_array()) || !has_declared_type(&parsed, types) {
-        return;
+        return None;
     }
-    let before = std::mem::replace(value, parsed.clone());
-    c.record(Fix::replaced(
-        path,
-        FixKind::ParseStringifiedJson,
-        before,
-        parsed,
-    ));
+    Some(parsed)
 }
