@@ -79,6 +79,9 @@ pub(super) fn correct<'a>(
             super::enum_::correct_child(c, item, items_schema, || path.child_index(index));
             continue;
         }
+        if super::scalar::correct_string_child(c, item, leaf_type, || path.child_index(index)) {
+            continue;
+        }
         if leaf_type.is_some_and(|declared| super::matches_leaf_type(declared, item)) {
             continue;
         }

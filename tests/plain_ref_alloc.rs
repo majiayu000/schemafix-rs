@@ -42,7 +42,12 @@ fn repeated_plain_item_refs_reuse_the_pointer_target() {
         .unwrap()
     };
     let plain = make_fixer("#/$defs/boolean");
-    let direct = Fixer::new(&json!({"type":"array","items":{"type":"boolean"}})).unwrap();
+    // Keep the comparison on the shared recursive correction path; the
+    // direct scalar-child fast path avoids a pointer clone unrelated to ref caching.
+    let direct = Fixer::new(
+        &json!({"type":"array","items":{"type":"boolean","$comment":"recursive control"}}),
+    )
+    .unwrap();
     let raw = json!(vec!["true"; 1024]).to_string();
     let (expected, direct_allocations) = measured(&direct, &raw);
     let (actual, plain_allocations) = measured(&plain, &raw);

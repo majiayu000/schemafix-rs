@@ -34,7 +34,12 @@ fn measured(fixer: &Fixer, input: &str) -> (Outcome, usize) {
 #[test]
 fn type_unions_do_not_allocate_a_type_list_for_each_item() {
     let raw = json!(vec!["7"; 1024]).to_string();
-    let integer = Fixer::new(&json!({"type":"array","items":{"type":"integer"}})).unwrap();
+    // Compare recursive scalar traversal to isolate the union type-list storage
+    // rather than the separate direct string-child correction shortcut.
+    let integer = Fixer::new(
+        &json!({"type":"array","items":{"type":"integer","$comment":"recursive control"}}),
+    )
+    .unwrap();
     let nullable =
         Fixer::new(&json!({"type":"array","items":{"type":["integer","null"]}})).unwrap();
     let (expected, single) = measured(&integer, &raw);

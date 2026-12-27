@@ -28,6 +28,13 @@ pub(super) fn correct<'a>(
             {
                 if super::enum_only(map) || (child.is_string() && super::typed_string_enum(map)) {
                     super::enum_::correct_child(c, child, child_schema, || path.child_key(name));
+                } else if super::scalar::correct_string_child(
+                    c,
+                    child,
+                    super::leaf_type(map),
+                    || path.child_key(name),
+                ) {
+                    continue;
                 } else if !super::assertion_only(map)
                     && !super::leaf_type(map)
                         .is_some_and(|declared| super::matches_leaf_type(declared, child))

@@ -42,7 +42,8 @@ fn repeated_embedded_resources_reuse_reference_and_default_caches() {
             let item = if reference {
                 json!({"$ref":"#/definitions/%43ount"})
             } else {
-                json!({"type":"integer"})
+                // Compare the recursive correction path, not the direct scalar-child shortcut.
+                json!({"type":"integer","$comment":"recursive control"})
             };
             let default = if reference {
                 json!({"$ref":"#/definitions/%46lag"})

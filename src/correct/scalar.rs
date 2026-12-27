@@ -33,6 +33,32 @@ pub(super) fn correct(
     c.record(Fix::replaced(path, kind, before, converted));
 }
 
+/// A string child of a single scalar-type leaf has at most one correction.
+/// Defer its path allocation until conversion succeeds and move that path
+/// directly into the audit. Containers, unions and other types use traversal.
+pub(super) fn correct_string_child(
+    c: &mut Corrector<'_>,
+    value: &mut Value,
+    declared: Option<&Value>,
+    path: impl FnOnce() -> JsonPointer,
+) -> bool {
+    let (Some(text), Some(name @ ("null" | "boolean" | "integer" | "number"))) =
+        (value.as_str(), declared.and_then(Value::as_str))
+    else {
+        return false;
+    };
+    if let Some((kind, converted)) = convert(text, &[name]) {
+        let before = std::mem::replace(value, converted.clone());
+        c.record(Fix {
+            path: path(),
+            kind,
+            before: Some(before),
+            after: Some(converted),
+        });
+    }
+    true
+}
+
 /// An integer's decimal text when the schema accepts strings but no numbers.
 /// Floats are left alone: their original spelling (`1.50`) is already lost.
 fn integer_text(value: &Value, types: &[&str]) -> Option<String> {
