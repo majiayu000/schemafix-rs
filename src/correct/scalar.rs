@@ -1,6 +1,6 @@
 //! String → null / boolean / number conversions driven by `type`.
 
-use std::{fmt, sync::OnceLock};
+use std::{fmt, io::Write as _, sync::OnceLock};
 
 use serde_json::{Number, Value};
 
@@ -108,15 +108,34 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
     }
     // The shortest float representation can hide rounding of large integers.
     // Render integral floats in full; ordinary fractions use JSON's decimal form.
-    let rendered = match number.as_f64() {
-        Some(value) if value.fract() == 0.0 => format!("{value:.0}"),
-        _ => number.to_string(),
+    // Finite f64 integral values have at most 309 decimal digits and a
+    // sign, while JSON's shortest fractional spelling is much shorter.
+    // Format into fixed stack scratch rather than allocating a String
+    // for each numeric string correction. Keep the old formatting fallback
+    // if the rendered representation ever exceeds this bound.
+    let mut scratch = [0_u8; 320];
+    let capacity = scratch.len();
+    let mut remaining = scratch.as_mut_slice();
+    let result = match number.as_f64() {
+        Some(value) if value.fract() == 0.0 => write!(&mut remaining, "{value:.0}"),
+        _ => write!(&mut remaining, "{number}"),
+    };
+    let len = capacity - remaining.len();
+    let fallback;
+    let rendered = if result.is_ok() {
+        std::str::from_utf8(&scratch[..len]).expect("number display is ASCII")
+    } else {
+        fallback = match number.as_f64() {
+            Some(value) if value.fract() == 0.0 => format!("{value:.0}"),
+            _ => number.to_string(),
+        };
+        &fallback
     };
     // Identical strict number spellings need no digit normalization.
     if text == rendered {
         return true;
     }
-    match (normalized_decimal(text), normalized_decimal(&rendered)) {
+    match (normalized_decimal(text), normalized_decimal(rendered)) {
         (Some((a_negative, a_digits, a_exponent)), Some((b_negative, b_digits, b_exponent))) => {
             a_negative == b_negative
                 && a_exponent == b_exponent
