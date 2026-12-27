@@ -33,15 +33,28 @@ pub(super) fn correct(
     c.record(Fix::replaced(path, kind, before, converted));
 }
 
-/// A string child of a single scalar-type leaf has at most one correction.
+/// A string or integer child of a single scalar-type leaf has at most one correction.
 /// Defer its path allocation until conversion succeeds and move that path
 /// directly into the audit. Containers, unions and other types use traversal.
-pub(super) fn correct_string_child(
+pub(super) fn correct_scalar_child(
     c: &mut Corrector<'_>,
     value: &mut Value,
     declared: Option<&Value>,
     path: impl FnOnce() -> JsonPointer,
 ) -> bool {
+    if declared.and_then(Value::as_str) == Some("string")
+        && let Some(text) = integer_text(value, &["string"])
+    {
+        let after = Value::String(text);
+        let before = std::mem::replace(value, after.clone());
+        c.record(Fix {
+            path: path(),
+            kind: FixKind::NumberToString,
+            before: Some(before),
+            after: Some(after),
+        });
+        return true;
+    }
     let (Some(text), Some(name @ ("null" | "boolean" | "integer" | "number"))) =
         (value.as_str(), declared.and_then(Value::as_str))
     else {
