@@ -1,6 +1,7 @@
 //! Pipeline: raw text → extraction + syntax repair → schema correction → validation.
 
 use serde_json::Value;
+use std::borrow::Cow;
 
 use crate::correct::{Corrector, Resources};
 use crate::fix::JsonPointer;
@@ -46,9 +47,18 @@ impl Fixer {
     /// Compile `schema` with explicit options. Remote `$ref`s are not fetched
     /// and make compilation fail.
     pub fn with_options(schema: &Value, opts: FixOptions) -> Result<Self, SchemaError> {
+        Self::with_schema(Cow::Borrowed(schema), opts)
+    }
+
+    // The typed entry point already owns the generated schema. Preserve
+    // validation-before-storage for both paths, then move it when available.
+    pub(crate) fn with_schema(
+        schema: Cow<'_, Value>,
+        opts: FixOptions,
+    ) -> Result<Self, SchemaError> {
         let validator =
-            jsonschema::validator_for(schema).map_err(|err| SchemaError(err.to_string()))?;
-        let schema = Box::new(schema.clone());
+            jsonschema::validator_for(&schema).map_err(|err| SchemaError(err.to_string()))?;
+        let schema = Box::new(schema.into_owned());
         let branches = Resources::compile(&schema);
         Ok(Self {
             schema,
