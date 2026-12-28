@@ -40,11 +40,25 @@ def percentile(sorted_ns, q):
 
 
 def score_tool(path, cases, validators):
-    outputs = {r["id"]: r["output"] for r in map(json.loads, path.open())}
+    expected_ids = {case["id"] for case in cases}
+    if len(expected_ids) != len(cases):
+        raise ValueError(f"{path}: duplicate case ID in corpus")
+    outputs = {}
+    with path.open() as fh:
+        for row in map(json.loads, fh):
+            case_id = row["id"]
+            if case_id not in expected_ids:
+                raise ValueError(f"{path}: unexpected output ID {case_id!r}")
+            if case_id in outputs:
+                raise ValueError(f"{path}: duplicate output ID {case_id!r}")
+            outputs[case_id] = row["output"]
     totals = dict.fromkeys(("value_cases", "passed", "correct", "wrong_fix", "reject_cases"), 0)
     per_category = defaultdict(lambda: [0, 0, 0])  # correct, wrong, total
     for case in cases:
-        out = outputs[case["id"]]
+        case_id = case["id"]
+        if case_id not in outputs:
+            raise ValueError(f"{path}: missing output for case ID {case_id!r}")
+        out = outputs[case_id]
         produced = out is not None and validators[case["schema"]].is_valid(out)
         if case["expect"] == "value":
             totals["value_cases"] += 1

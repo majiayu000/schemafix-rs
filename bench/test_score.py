@@ -13,7 +13,7 @@ WEATHER = {"location": "test", "unit": "celsius", "days": 1, "include_hourly": F
 
 
 class ScoreSubsetTests(unittest.TestCase):
-    def run_score(self, rows, *, reps=1, samples=None):
+    def run_score(self, rows, *, reps=1, samples=None, case_ids=None, output_rows=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             results = root / "results"
@@ -21,13 +21,16 @@ class ScoreSubsetTests(unittest.TestCase):
             cases = []
             outputs = []
             for i, (expect, output) in enumerate(rows):
+                case_id = str(i) if case_ids is None else case_ids[i]
                 cases.append({
-                    "id": str(i), "schema": "weather",
+                    "id": case_id, "schema": "weather",
                     "group": "syntax" if expect == "value" else "trap",
                     "category": "sample", "expect": expect,
                     "expected": WEATHER if expect == "value" else None,
                 })
-                outputs.append({"id": str(i), "output": output})
+                outputs.append({"id": case_id, "output": output})
+            if output_rows is not None:
+                outputs = [{"id": key, "output": value} for key, value in output_rows]
             corpus = root / "cases.jsonl"
             corpus.write_text("".join(json.dumps(row) + "\n" for row in cases))
             (results / "sample.jsonl").write_text("".join(json.dumps(row) + "\n" for row in outputs))
@@ -46,6 +49,24 @@ class ScoreSubsetTests(unittest.TestCase):
         run, summary = self.run_score(rows)
         self.assertEqual(run.returncode, 0, run.stderr)
         return run.stdout, summary["totals"]
+
+    def test_result_ids_match_the_corpus_once(self):
+        rows = [("value", WEATHER), ("reject", None)]
+        for case_ids, outputs, error in (
+            (["0", "0"], [("0", WEATHER)], "duplicate case ID in corpus"),
+            (None, [("0", None), ("0", WEATHER), ("1", None)], "duplicate output ID '0'"),
+            (None, [("0", WEATHER), ("1", None), ("other", None)], "unexpected output ID 'other'"),
+            (None, [("1", None)], "missing output for case ID '0'"),
+        ):
+            with self.subTest(error=error):
+                run, summary = self.run_score(rows, case_ids=case_ids, output_rows=outputs)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(error, run.stderr)
+                self.assertIsNone(summary)
+
+        run, summary = self.run_score(rows, output_rows=[("1", None), ("0", WEATHER)])
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(summary["totals"]["correct"], 2)
 
     def test_mismatched_timing_samples(self):
         rows = [("value", WEATHER), ("reject", None)]
