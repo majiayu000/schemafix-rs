@@ -26,6 +26,36 @@ pub(super) fn unwrap_singleton(
     ));
 }
 
+/// A singleton whose element already matches a single non-array leaf type
+/// needs only the unwrap. Move its child path directly into the audit.
+pub(super) fn unwrap_leaf_child(
+    c: &mut Corrector<'_>,
+    value: &mut Value,
+    declared: Option<&Value>,
+    path: impl FnOnce() -> JsonPointer,
+) -> bool {
+    let Some(name @ ("object" | "string" | "integer" | "number" | "boolean" | "null")) =
+        declared.and_then(Value::as_str)
+    else {
+        return false;
+    };
+    let Some(items) = value.as_array() else {
+        return false;
+    };
+    if items.len() != 1 || !has_declared_type(&items[0], &[name]) {
+        return false;
+    }
+    let before = std::mem::take(value);
+    *value = before[0].clone();
+    c.record(Fix {
+        path: path(),
+        kind: FixKind::UnwrapSingleton,
+        before: Some(before),
+        after: Some(value.clone()),
+    });
+    true
+}
+
 /// Wrap a non-null, non-array value in a singleton; callers check the type policy.
 pub(super) fn wrap(c: &mut Corrector<'_>, value: &mut Value, path: JsonPointer) {
     let before = std::mem::take(value);
@@ -82,6 +112,9 @@ pub(super) fn correct<'a>(
     for (index, item) in items.iter_mut().enumerate().skip(prefix_len) {
         if enum_only || (typed_string_enum && item.is_string()) {
             super::enum_::correct_child(c, item, items_schema, || path.child_index(index));
+            continue;
+        }
+        if unwrap_leaf_child(c, item, leaf_type, || path.child_index(index)) {
             continue;
         }
         if super::scalar::correct_scalar_child(c, item, leaf_type, || path.child_index(index)) {
