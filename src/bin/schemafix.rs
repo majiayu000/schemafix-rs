@@ -89,8 +89,13 @@ fn run() -> Result<u8, String> {
     for fix in outcome.fixes() {
         eprintln!("fixed {fix}");
     }
-    if let Some(hint) = outcome.retry_hint() {
-        eprintln!("{hint}");
+    if let Some(hint) = outcome.retry_hint_display() {
+        // Keep formatting writes buffered and bounded instead of retaining the
+        // entire retry prompt just to print it.
+        let mut err = std::io::BufWriter::new(std::io::stderr().lock());
+        writeln!(err, "{hint}")
+            .and_then(|()| err.flush())
+            .expect("cannot write retry hint to stderr");
     }
     Ok(match outcome {
         Outcome::Valid { .. } => EXIT_VALID,
