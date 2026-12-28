@@ -33,7 +33,7 @@ pub(super) fn correct<'a>(
                     child,
                     super::leaf_type(map),
                     || path.child_key(name),
-                ) || super::stringified::correct_object_child(
+                ) || super::stringified::correct_container_child(
                     c,
                     child,
                     super::leaf_type(map),

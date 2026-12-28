@@ -31,18 +31,21 @@ pub(super) fn correct(
     ));
 }
 
-/// A string child of an object-only leaf cannot need another correction.
-/// Delay allocating its path until parsing succeeds, then move it into audit.
-pub(super) fn correct_object_child(
+/// A string child of a container-only leaf cannot need another correction,
+/// except that a rejected array parse is wrapped as a singleton.
+/// Allocate the path only when recording a parse or wrap, then move it into audit.
+pub(super) fn correct_container_child(
     c: &mut Corrector<'_>,
     value: &mut Value,
     declared: Option<&Value>,
     path: impl FnOnce() -> JsonPointer,
 ) -> bool {
-    let (Some("object"), Some(text)) = (declared.and_then(Value::as_str), value.as_str()) else {
+    let (Some(name @ ("object" | "array")), Some(text)) =
+        (declared.and_then(Value::as_str), value.as_str())
+    else {
         return false;
     };
-    if let Some(parsed) = parse_container(text, &["object"]) {
+    if let Some(parsed) = parse_container(text, &[name]) {
         let before = std::mem::replace(value, parsed.clone());
         c.record(Fix {
             path: path(),
@@ -50,6 +53,8 @@ pub(super) fn correct_object_child(
             before: Some(before),
             after: Some(parsed),
         });
+    } else if name == "array" {
+        super::array::wrap(c, value, path());
     }
     true
 }
