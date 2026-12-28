@@ -26,6 +26,18 @@ pub(super) fn unwrap_singleton(
     ));
 }
 
+/// Wrap a non-null, non-array value in a singleton; callers check the type policy.
+pub(super) fn wrap(c: &mut Corrector<'_>, value: &mut Value, path: JsonPointer) {
+    let before = std::mem::take(value);
+    *value = Value::Array(vec![before.clone()]);
+    c.record(Fix {
+        path,
+        kind: FixKind::WrapInArray,
+        before: Some(before),
+        after: Some(value.clone()),
+    });
+}
+
 pub(super) fn correct<'a>(
     c: &mut Corrector<'a>,
     value: &mut Value,
@@ -33,19 +45,12 @@ pub(super) fn correct<'a>(
     types: &[&str],
     path: &JsonPointer,
 ) {
-    let wrap = types.contains(&"array")
+    let should_wrap = types.contains(&"array")
         && !value.is_array()
         && !value.is_null()
         && !has_declared_type(value, types);
-    if wrap {
-        let before = std::mem::take(value);
-        *value = Value::Array(vec![before.clone()]);
-        c.record(Fix::replaced(
-            path,
-            FixKind::WrapInArray,
-            before,
-            value.clone(),
-        ));
+    if should_wrap {
+        wrap(c, value, path.clone());
     }
 
     // Tuple-form `items` (an array of schemas) is left to validation.
@@ -82,8 +87,9 @@ pub(super) fn correct<'a>(
         if super::scalar::correct_scalar_child(c, item, leaf_type, || path.child_index(index)) {
             continue;
         }
-        if super::stringified::correct_object_child(c, item, leaf_type, || path.child_index(index))
-        {
+        if super::stringified::correct_container_child(c, item, leaf_type, || {
+            path.child_index(index)
+        }) {
             continue;
         }
         if leaf_type.is_some_and(|declared| super::matches_leaf_type(declared, item)) {
