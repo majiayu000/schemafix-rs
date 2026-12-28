@@ -8,6 +8,14 @@ const HEADER: &str = "Your previous output did not match the required JSON schem
 Fix the problems below and reply with only the corrected JSON value, no prose or code fences.\n\
 Problems (JSON Pointer: error):";
 
+pub(crate) struct DisplayHint<'a>(pub(crate) &'a [SchemaViolation]);
+
+impl fmt::Display for DisplayHint<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write_to(f, self.0)
+    }
+}
+
 pub(crate) fn render(errors: &[SchemaViolation]) -> String {
     let capacity = errors.iter().fold(HEADER.len(), |size, error| {
         size + "\n- : ".len() + pointer_display_len(error.path.as_str()) + error.message.len()

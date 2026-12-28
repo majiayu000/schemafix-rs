@@ -66,6 +66,16 @@ impl Outcome {
         }
     }
 
+    /// Borrow a formatter for the retry prompt without materializing its text.
+    ///
+    /// Like [`Self::retry_hint`], this returns `None` unless the outcome is invalid.
+    pub fn retry_hint_display(&self) -> Option<impl fmt::Display + '_> {
+        match self {
+            Self::Invalid { errors, .. } => Some(hint::DisplayHint(errors)),
+            _ => None,
+        }
+    }
+
     /// The final value, if one was produced.
     pub fn value(&self) -> Option<&Value> {
         match self {
