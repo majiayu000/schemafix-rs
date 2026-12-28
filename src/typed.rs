@@ -47,7 +47,8 @@ impl std::error::Error for FixError {
 /// Repair, correct and validate `raw` against `T`'s schema, then deserialize.
 pub fn parse<T: DeserializeOwned + JsonSchema>(raw: &str) -> Result<(T, Vec<Fix>), FixError> {
     let schema = schemars::schema_for!(T).to_value();
-    let fixer = Fixer::new(&schema).map_err(FixError::Schema)?;
+    let fixer = Fixer::with_schema(std::borrow::Cow::Owned(schema), Default::default())
+        .map_err(FixError::Schema)?;
     let (value, fixes) = match fixer.fix(raw) {
         Outcome::Valid { value } => (value, Vec::new()),
         Outcome::Fixed { value, fixes } => (value, fixes),
