@@ -48,8 +48,9 @@ pub enum Outcome {
     Valid { value: Value },
     /// The value matches the schema after the listed fixes.
     Fixed { value: Value, fixes: Vec<Fix> },
-    /// The value still fails validation. `value` is `None` when the text could
-    /// not be parsed as JSON at all.
+    /// No schema-valid value was produced. `value` is `Some` if a parsed value
+    /// still fails validation after correction, or `None` if parsing failed or
+    /// the `max_input_bytes` limit rejected the input before parsing.
     Invalid {
         value: Option<Value>,
         fixes: Vec<Fix>,
@@ -93,7 +94,7 @@ impl Outcome {
     }
 }
 
-/// One validation error at an instance location.
+/// A validation error at its instance location, or an input-size or parse error at the root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaViolation {
     pub path: JsonPointer,
