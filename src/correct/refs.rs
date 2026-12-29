@@ -144,6 +144,32 @@ fn containing_resource<'a>(
         .unwrap_or(root)
 }
 
+// A pointer can cross more than one resource in one hop. Walk outermost
+// first: a resource without its own $schema inherits the parent's dialect.
+fn containing_scope<'a>(
+    mut resource: &'a Value,
+    pointer: &str,
+    mut draft: Draft,
+) -> (&'a Value, Draft) {
+    let mut node = resource;
+    if pointer.starts_with('/') {
+        let mut start = 0;
+        for (end, _) in pointer.match_indices('/').skip(1) {
+            let Some(child) = node.pointer(&pointer[start..end]) else {
+                break;
+            };
+            start = end;
+            node = child;
+            let inherited = draft.detect(node);
+            if starts_resource(inherited, node) {
+                resource = node;
+                draft = inherited;
+            }
+        }
+    }
+    (resource, draft)
+}
+
 /// Follow a chain of local `$ref`s to the final schema.
 pub(super) fn resolved<'a>(
     root: &'a Value,
@@ -203,10 +229,7 @@ fn resolve_visiting<'a>(
         };
         match target_in(resource, &fragment, draft) {
             Some(next) => {
-                resource = containing_resource(resource, &fragment, |node| {
-                    starts_resource(draft.detect(node), node)
-                });
-                draft = draft.detect(resource);
+                (resource, draft) = containing_scope(resource, &fragment, draft);
                 current = next;
             }
             None => return (resource, current, draft),
