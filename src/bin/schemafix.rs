@@ -36,7 +36,8 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => ExitCode::from(code),
         Err(message) => {
-            eprintln!("schemafix: {message}");
+            // The failing stream may itself be stderr. Keep the intended exit code.
+            let _ = writeln!(std::io::stderr().lock(), "schemafix: {message}");
             ExitCode::from(EXIT_ERROR)
         }
     }
@@ -87,7 +88,8 @@ fn run() -> Result<u8, String> {
         write_stdout(value)?;
     }
     for fix in outcome.fixes() {
-        eprintln!("fixed {fix}");
+        writeln!(std::io::stderr().lock(), "fixed {fix}")
+            .map_err(|err| format!("cannot write stderr: {err}"))?;
     }
     if let Some(hint) = outcome.retry_hint_display() {
         // Keep formatting writes buffered and bounded instead of retaining the
@@ -95,7 +97,7 @@ fn run() -> Result<u8, String> {
         let mut err = std::io::BufWriter::new(std::io::stderr().lock());
         writeln!(err, "{hint}")
             .and_then(|()| err.flush())
-            .expect("cannot write retry hint to stderr");
+            .map_err(|err| format!("cannot write stderr: {err}"))?;
     }
     Ok(match outcome {
         Outcome::Valid { .. } => EXIT_VALID,
