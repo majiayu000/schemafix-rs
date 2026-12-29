@@ -157,6 +157,41 @@ class ScoreSubsetTests(unittest.TestCase):
         self.assertEqual(totals, {"value_cases": 2, "passed": 1, "reject_cases": 0,
                                   "correct": 1, "wrong_fix": 0})
 
+    def test_result_directory_requires_complete_tool_pairs(self):
+        cases = [((), "no benchmark result files"),
+                 (("lost.timing.json",), "missing benchmark files: lost.jsonl"),
+                 (("lost.jsonl",), "missing benchmark files: lost.timing.json"),
+                 (("sample.v1.jsonl", "sample.v1.timing.json", "lost.timing.json"),
+                  "missing benchmark files: lost.jsonl"),
+                 (("sample.v1.jsonl", "sample.v1.timing.json"), None)]
+        for names, error in cases:
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                results = root / "results"
+                results.mkdir()
+                corpus = root / "cases.jsonl"
+                corpus.write_text(json.dumps({"id": "a", "schema": "weather", "group": "trap",
+                                              "category": "sample", "expect": "reject"}) + "\n")
+                for name in names:
+                    row = ({"language": "python", "versions": {}, "bytes_per_pass": 1,
+                            "reps": 1, "samples_ns": [1000]} if name.endswith(".timing.json")
+                           else {"id": "a", "output": None})
+                    (results / name).write_text(json.dumps(row) + "\n")
+                summary = results / "summary.json"
+                previous = b'{"previous": true}\n'
+                summary.write_bytes(previous)
+                run = subprocess.run(
+                    [sys.executable, str(SCORE), "--corpus", str(corpus), "--results", str(results)],
+                    capture_output=True, text=True, check=False,
+                )
+                if error:
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn(error, run.stderr)
+                    self.assertEqual(summary.read_bytes(), previous)
+                else:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(json.loads(summary.read_text())["sample.v1"]["totals"]["correct"], 1)
+
     def test_mixed(self):
         stdout, totals = self.score([("value", WEATHER), ("reject", None)])
         self.assertIn("pass 1/1", stdout)
