@@ -108,14 +108,12 @@ fn fill_conjunctive_defaults(
             continue;
         };
         for name in required.iter().filter_map(Value::as_str) {
-            if object.contains_key(name)
-                || member.get("properties").and_then(|p| p.get(name)).is_some()
-            {
+            if object.contains_key(name) || conjunctive_property(member, name).is_some() {
                 continue;
             }
             // Do not choose between competing definitions or interpret a
             // $ref sibling as an unconditional default in a legacy dialect.
-            let mut declarations = members().filter_map(|s| s.get("properties")?.get(name));
+            let mut declarations = members().filter_map(|s| conjunctive_property(s, name));
             let Some(property) = declarations.next() else {
                 continue;
             };
@@ -126,6 +124,16 @@ fn fill_conjunctive_defaults(
                 insert_default(c, object, name, default, path);
             }
         }
+    }
+}
+
+// A true or empty property schema has no constraints or default annotation.
+fn conjunctive_property<'a>(member: &'a Value, name: &str) -> Option<&'a Value> {
+    let property = member.get("properties")?.get(name)?;
+    if property.as_bool() == Some(true) || property.as_object().is_some_and(Map::is_empty) {
+        None
+    } else {
+        Some(property)
     }
 }
 
