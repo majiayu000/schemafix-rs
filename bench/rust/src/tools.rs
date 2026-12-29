@@ -64,12 +64,14 @@ impl Runner {
             Self::RstructorMock(rt) => match case.schema.as_str() {
                 "weather" => mock::<Weather>(rt, &case.raw),
                 "order" => mock::<Order>(rt, &case.raw),
-                _ => mock::<Event>(rt, &case.raw),
+                "event" => mock::<Event>(rt, &case.raw),
+                other => panic!("unsupported rstructor schema: {other}"),
             },
             Self::RstructorDecode => match case.schema.as_str() {
                 "weather" => decode::<Weather>(&case.raw),
                 "order" => decode::<Order>(&case.raw),
-                _ => decode::<Event>(&case.raw),
+                "event" => decode::<Event>(&case.raw),
+                other => panic!("unsupported rstructor schema: {other}"),
             },
         }
     }
