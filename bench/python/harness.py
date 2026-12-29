@@ -69,7 +69,19 @@ def main() -> None:
     args = parser.parse_args()
 
     fn, packages = TOOLS[args.tool]
-    cases = [json.loads(line) for line in args.corpus.open()]
+    cases = []
+    bytes_per_pass = 0
+    with args.corpus.open() as fh:
+        for line_no, line in enumerate(fh, 1):
+            case = json.loads(line)
+            for field in ("id", "schema", "raw"):
+                if not isinstance(case, dict) or not isinstance(case.get(field), str):
+                    parser.error(f"{args.corpus}:{line_no}: expected string field {field!r}")
+            try:
+                bytes_per_pass += len(case["raw"].encode("utf-8"))
+            except UnicodeEncodeError:
+                parser.error(f"{args.corpus}:{line_no}: raw must be encodable as UTF-8")
+            cases.append(case)
     schemas = {p.stem: json.loads(p.read_text()) for p in args.schemas.glob("*.json")}
     validators = {k: jsonschema.Draft202012Validator(v) for k, v in schemas.items()}
 
@@ -95,7 +107,7 @@ def main() -> None:
         "language": "python",
         "versions": {p: version(p) for p in packages},
         "reps": args.reps,
-        "bytes_per_pass": sum(len(c["raw"].encode()) for c in cases),
+        "bytes_per_pass": bytes_per_pass,
         "samples_ns": samples,
     }
     (args.out / f"{args.tool}.timing.json").write_text(json.dumps(timing))
