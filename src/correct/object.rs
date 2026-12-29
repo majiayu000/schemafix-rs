@@ -127,10 +127,17 @@ fn fill_conjunctive_defaults(
     }
 }
 
-// A true or empty property schema has no constraints or default annotation.
+// True and annotation-only properties without a default do not compete with
+// a default on another unconditional declaration. Keep unknown keywords opaque.
 fn conjunctive_property<'a>(member: &'a Value, name: &str) -> Option<&'a Value> {
     let property = member.get("properties")?.get(name)?;
-    if property.as_bool() == Some(true) || property.as_object().is_some_and(Map::is_empty) {
+    if property.as_bool() == Some(true)
+        || property.as_object().is_some_and(|keywords| {
+            keywords
+                .keys()
+                .all(|key| key != "default" && super::is_annotation(key))
+        })
+    {
         None
     } else {
         Some(property)

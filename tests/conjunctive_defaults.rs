@@ -100,7 +100,17 @@ fn identical_conjunctive_property_definitions_supply_one_default() {
 #[test]
 fn unconstrained_properties_do_not_hide_a_separate_required_default() {
     let definition = json!({"properties":{"k":{"type":"integer","default":7}}});
-    for noop in [json!({}), json!(true)] {
+    for noop in [
+        json!({}),
+        json!(true),
+        json!({"title":"Title"}),
+        json!({"description":"Description"}),
+        json!({"examples":[7]}),
+        json!({"deprecated":true}),
+        json!({"readOnly":true}),
+        json!({"writeOnly":false}),
+        json!({"title":"Title","description":"Description","examples":[]}),
+    ] {
         let placeholder = json!({"properties":{"k":noop}});
         for schema in [
             json!({"required":["k"],"properties":{"k":noop},"allOf":[definition]}),
@@ -123,10 +133,31 @@ fn unconstrained_properties_do_not_hide_a_separate_required_default() {
 #[test]
 fn false_and_competing_property_schemas_still_block_the_join() {
     let definition = json!({"properties":{"k":{"type":"integer","default":7}}});
-    for other in [json!(false), json!({"default":9}), json!({"type":"string"})] {
+    for other in [
+        json!(false),
+        json!({"default":9}),
+        json!({"default":null,"title":"A competing default"}),
+        json!({"type":"string"}),
+        json!({"title":"Documented","minimum":0}),
+        json!({"title":"Documented","x-extension":true}),
+    ] {
         let schema = json!({"required":["k"],"allOf":[
             {"properties":{"k":other}}, definition
         ]});
         assert_eq!(expect_invalid_untouched(run(&schema, "{}")), json!({}));
     }
+}
+
+#[test]
+fn an_annotated_null_default_is_still_a_default() {
+    let schema = json!({"required":["k"],"allOf":[
+        {"properties":{"k":{"description":"Metadata only"}}},
+        {"properties":{"k":{"title":"A default","default":null}}}
+    ]});
+    let out = run(&schema, "{}");
+    assert!(matches!(out, Outcome::Fixed { .. }), "{out:?}");
+    assert_eq!(out.value(), Some(&json!({"k":null})));
+    assert_eq!(out.fixes().len(), 1);
+    assert_eq!(out.fixes()[0].kind, FixKind::FillDefault);
+    assert_eq!(out.fixes()[0].after, Some(json!(null)));
 }
