@@ -73,9 +73,13 @@ fn parse_container(text: &str, types: &[&str]) -> Option<Value> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // A different leading token cannot deserialize to an accepted container.
     // Avoid building a potentially large rejected value in that case.
-    let first = text
+    let start = text
         .bytes()
-        .find(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'));
+        .position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))?;
+    // The skipped bytes are exactly JSON whitespace, and hence ASCII.
+    // Pass the already located token to the parser rather than rescanning.
+    let text = &text[start..];
+    let first = text.as_bytes().first().copied();
     if !matches!(first, Some(b'{') if types.contains(&"object"))
         && !matches!(first, Some(b'[') if types.contains(&"array"))
     {
