@@ -244,7 +244,15 @@ fn after_source_link(text: &str) -> Option<&str> {
         .strip_prefix("https://")
         .or_else(|| dest.strip_prefix("http://"))?;
     let mut depth = 0usize;
+    let mut escaped = false;
     for (i, byte) in url.bytes().enumerate() {
+        // A backslash escapes ASCII punctuation in Markdown link destinations.
+        // An escaped parenthesis is URL data, not a nesting boundary.
+        if escaped && byte.is_ascii_punctuation() {
+            escaped = false;
+            continue;
+        }
+        escaped = byte == b'\\';
         match byte {
             b'(' => depth += 1,
             b')' if depth == 0 => return (i > 0).then(|| &url[i + 1..]),
