@@ -50,6 +50,52 @@ class ScoreSubsetTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return run.stdout, summary["totals"]
 
+    def test_decimal_tokens_are_scored_at_their_json_precision(self):
+        # Keep numeric spellings verbatim: floats in the test would hide the defect.
+        def order(quantity, price):
+            return (
+                '{"order_id":1,"customer":{"name":"a","email":"a@example.com"},'
+                '"items":[{"sku":"s","quantity":' + quantity + ',"unit_price":' + price
+                + '}],"priority":"normal","notes":null}'
+            )
+
+        # Expected / output quantity, expected / output price, (correct, wrong, total).
+        variants = [
+            ("fraction_for_integer", "1", "1.00000000000000001", "1", "1", [0, 0, 1]),
+            ("different_prices", "1", "1", "0.10000000000000001", "0.1", [0, 1, 1]),
+            ("equal_prices", "1", "1", "0.10000000000000001", "0.1000000000000000100", [1, 0, 1]),
+            ("integer_exponent", "9007199254740993", "9007199254740993e0", "2", "2.0", [1, 0, 1]),
+            ("boolean", "1", "true", "1", "1", [0, 0, 1]),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results = root / "results"
+            results.mkdir()
+            cases, outputs = [], []
+            for name, eq, oq, ep, op, _ in variants:
+                case = {"id": name, "schema": "order", "group": "schema", "category": name,
+                        "expect": "value", "expected": "__value__"}
+                cases.append(json.dumps(case).replace('"__value__"', order(eq, ep)))
+                outputs.append(json.dumps({"id": name, "output": "__value__"})
+                               .replace('"__value__"', order(oq, op)))
+            corpus = root / "cases.jsonl"
+            corpus.write_text("\n".join(cases) + "\n")
+            (results / "sample.jsonl").write_text("\n".join(outputs) + "\n")
+            (results / "sample.timing.json").write_text(json.dumps({
+                "language": "python", "versions": {}, "reps": 1,
+                "bytes_per_pass": 100, "samples_ns": [1000] * len(cases),
+            }))
+            run = subprocess.run(
+                [sys.executable, str(SCORE), "--corpus", str(corpus), "--results", str(results)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            summary = json.loads((results / "summary.json").read_text())["sample"]
+            self.assertEqual(summary["categories"], {
+                "schema/" + name: counts for name, *_, counts in variants
+            })
+            self.assertEqual(summary["totals"]["passed"], 3)
+
     def test_result_ids_match_the_corpus_once(self):
         rows = [("value", WEATHER), ("reject", None)]
         for case_ids, outputs, error in (
