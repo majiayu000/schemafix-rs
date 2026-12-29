@@ -36,6 +36,10 @@ fn main() {
     let mut schema_map = HashMap::new();
     for entry in fs::read_dir(schemas).expect("schemas") {
         let path = entry.expect("entry").path();
+        // Only named JSON files are schemas; a backup may share their stem.
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") || !path.is_file() {
+            continue;
+        }
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         let schema: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         schema_map.insert(name, schema);
