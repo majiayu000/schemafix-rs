@@ -96,3 +96,37 @@ fn identical_conjunctive_property_definitions_supply_one_default() {
     assert_eq!(out.fixes().len(), 1);
     assert_eq!(out.fixes()[0].kind, FixKind::FillDefault);
 }
+
+#[test]
+fn unconstrained_properties_do_not_hide_a_separate_required_default() {
+    let definition = json!({"properties":{"k":{"type":"integer","default":7}}});
+    for noop in [json!({}), json!(true)] {
+        let placeholder = json!({"properties":{"k":noop}});
+        for schema in [
+            json!({"required":["k"],"properties":{"k":noop},"allOf":[definition]}),
+            json!({"required":["k"],"allOf":[placeholder,definition]}),
+            json!({"required":["k"],"allOf":[definition,placeholder]}),
+        ] {
+            let out = run(&schema, "{}");
+            assert!(matches!(out, Outcome::Fixed { .. }), "{schema}: {out:?}");
+            assert_eq!(out.value(), Some(&json!({"k":7})));
+            assert_eq!(out.fixes().len(), 1);
+            let fix = &out.fixes()[0];
+            assert_eq!(fix.kind, FixKind::FillDefault);
+            assert_eq!(fix.path.as_str(), "/k");
+            assert_eq!(fix.before, None);
+            assert_eq!(fix.after, Some(json!(7)));
+        }
+    }
+}
+
+#[test]
+fn false_and_competing_property_schemas_still_block_the_join() {
+    let definition = json!({"properties":{"k":{"type":"integer","default":7}}});
+    for other in [json!(false), json!({"default":9}), json!({"type":"string"})] {
+        let schema = json!({"required":["k"],"allOf":[
+            {"properties":{"k":other}}, definition
+        ]});
+        assert_eq!(expect_invalid_untouched(run(&schema, "{}")), json!({}));
+    }
+}
