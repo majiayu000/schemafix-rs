@@ -55,6 +55,18 @@ pub(super) fn correct_scalar_child(
         });
         return true;
     }
+    // A non-string, non-array value needs no further scalar leaf correction:
+    // integer-to-string conversion was handled above, and only arrays can
+    // still be unwrapped into another value that might convert.
+    if !value.is_string()
+        && !value.is_array()
+        && matches!(
+            declared.and_then(Value::as_str),
+            Some("string" | "null" | "boolean" | "integer" | "number")
+        )
+    {
+        return true;
+    }
     let (Some(text), Some(name @ ("null" | "boolean" | "integer" | "number"))) =
         (value.as_str(), declared.and_then(Value::as_str))
     else {
