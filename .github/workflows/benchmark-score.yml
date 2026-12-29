@@ -6,6 +6,8 @@ on:
     paths:
       - bench/score.py
       - bench/test_score.py
+      - bench/test_corpus_truth.py
+      - 'bench/corpus/*.py'
       - 'bench/schemas/*.json'
       - bench/python/uv.lock
       - '.github/workflows/benchmark-score.yml'
@@ -13,6 +15,8 @@ on:
     paths:
       - bench/score.py
       - bench/test_score.py
+      - bench/test_corpus_truth.py
+      - 'bench/corpus/*.py'
       - 'bench/schemas/*.json'
       - bench/python/uv.lock
       - '.github/workflows/benchmark-score.yml'
@@ -35,3 +39,4 @@ jobs:
           version=$("$python" -c 'import pathlib, tomllib; pkgs = tomllib.loads(pathlib.Path("bench/python/uv.lock").read_text())["package"]; print(next(p["version"] for p in pkgs if p["name"] == "jsonschema"))')
           "$python" -m pip install "jsonschema==$version"
           "$python" -m unittest discover -s bench -p test_score.py
+          "$python" -m unittest discover -s bench -p test_corpus_truth.py
