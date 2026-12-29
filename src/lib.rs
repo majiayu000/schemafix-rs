@@ -102,7 +102,8 @@ pub struct SchemaViolation {
 
 impl fmt::Display for SchemaViolation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.path, self.message)
+        write!(f, "{}: ", self.path)?;
+        fix::write_diagnostic_text(f, &self.message)
     }
 }
 
