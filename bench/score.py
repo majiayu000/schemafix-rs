@@ -9,6 +9,7 @@ import json
 import statistics
 import tomllib
 from collections import defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 import jsonschema
@@ -16,11 +17,28 @@ import jsonschema
 BENCH = Path(__file__).parent
 
 
+def load_value(text):
+    """Preserve JSON fractions and exponent spellings for the referee."""
+    return json.loads(text, parse_float=Decimal)
+
+
+def is_integer(checker, value):
+    if isinstance(value, Decimal):
+        return value.is_finite() and value == value.to_integral_value()
+    return jsonschema.Draft202012Validator.TYPE_CHECKER.is_type(value, "integer")
+
+
+Referee = jsonschema.validators.extend(
+    jsonschema.Draft202012Validator,
+    type_checker=jsonschema.Draft202012Validator.TYPE_CHECKER.redefine("integer", is_integer),
+)
+
+
 def same(a, b) -> bool:
     """JSON equality that keeps bool distinct from numbers."""
     if isinstance(a, bool) or isinstance(b, bool):
         return type(a) is type(b) and a == b
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+    if isinstance(a, (int, float, Decimal)) and isinstance(b, (int, float, Decimal)):
         return a == b
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
@@ -45,7 +63,7 @@ def score_tool(path, cases, validators):
         raise ValueError(f"{path}: duplicate case ID in corpus")
     outputs = {}
     with path.open() as fh:
-        for row in map(json.loads, fh):
+        for row in map(load_value, fh):
             case_id = row["id"]
             if case_id not in expected_ids:
                 raise ValueError(f"{path}: unexpected output ID {case_id!r}")
@@ -126,9 +144,9 @@ def main() -> None:
     parser.add_argument("--corpus", type=Path, default=BENCH / "data" / "corpus.jsonl")
     args = parser.parse_args()
 
-    cases = [json.loads(line) for line in args.corpus.open()]
-    schemas = {p.stem: json.loads(p.read_text()) for p in (BENCH / "schemas").glob("*.json")}
-    validators = {k: jsonschema.Draft202012Validator(v) for k, v in schemas.items()}
+    cases = [load_value(line) for line in args.corpus.open()]
+    schemas = {p.stem: load_value(p.read_text()) for p in (BENCH / "schemas").glob("*.json")}
+    validators = {k: Referee(v) for k, v in schemas.items()}
 
     summary = {}
     for path in sorted(args.results.glob("*.jsonl")):
