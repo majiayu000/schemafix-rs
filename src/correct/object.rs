@@ -28,25 +28,25 @@ pub(super) fn correct<'a>(
             {
                 if super::enum_only(map) || (child.is_string() && super::typed_string_enum(map)) {
                     super::enum_::correct_child(c, child, child_schema, || path.child_key(name));
-                } else if super::array::unwrap_leaf_child(c, child, super::leaf_type(map), || {
-                    path.child_key(name)
-                }) || super::scalar::correct_scalar_child(
-                    c,
-                    child,
-                    super::leaf_type(map),
-                    || path.child_key(name),
-                ) || super::stringified::correct_container_child(
-                    c,
-                    child,
-                    super::leaf_type(map),
-                    || path.child_key(name),
-                ) {
-                    continue;
-                } else if !super::assertion_only(map)
-                    && !super::leaf_type(map)
-                        .is_some_and(|declared| super::matches_leaf_type(declared, child))
-                {
-                    c.correct(child, child_schema, &path.child_key(name));
+                } else {
+                    // All child correction paths use this same immutable
+                    // classification; avoid scanning the keywords repeatedly.
+                    let leaf = super::leaf_type(map);
+                    if super::array::unwrap_leaf_child(c, child, leaf, || path.child_key(name))
+                        || super::scalar::correct_scalar_child(c, child, leaf, || {
+                            path.child_key(name)
+                        })
+                        || super::stringified::correct_container_child(c, child, leaf, || {
+                            path.child_key(name)
+                        })
+                    {
+                        continue;
+                    }
+                    if !super::assertion_only(map)
+                        && !leaf.is_some_and(|declared| super::matches_leaf_type(declared, child))
+                    {
+                        c.correct(child, child_schema, &path.child_key(name));
+                    }
                 }
             }
         }
