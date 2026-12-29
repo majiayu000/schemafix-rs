@@ -214,7 +214,10 @@ fn has_declared_type(value: &Value, types: &[&str]) -> bool {
         "array" => value.is_array(),
         "object" => value.is_object(),
         "number" => value.is_number(),
-        "integer" => value.as_f64().is_some_and(|number| number.fract() == 0.0),
+        // Use the validator's number semantics, including retained exact decimals.
+        "integer" => value
+            .as_number()
+            .is_some_and(jsonschema::json::JsonNumber::is_integer),
         _ => false,
     })
 }
