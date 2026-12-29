@@ -57,9 +57,16 @@ def _trailing_commas(v):
     return re.sub(r'(?<=[^\[{,\s])(\s*)([}\]])', r",\1\2", json.dumps(v, indent=2))
 
 
-def _python_literals(v):
-    s = json.dumps(v)
-    return s.replace("true", "True").replace("false", "False").replace("null", "None")
+_JSON_ATOM = re.compile(r'"(?:\\.|[^"\\])*"|true|false|null')
+_PY_ATOM = {"true": "True", "false": "False", "null": "None"}
+
+
+def _python_literals(schema, truth, rng):
+    # Orders have no booleans; make the nullable notes field a real literal.
+    if schema == "order":
+        truth["notes"] = None
+    raw = _JSON_ATOM.sub(lambda m: _PY_ATOM.get(m[0], m[0]), json.dumps(truth))
+    return truth, raw
 
 
 def _truncated(v):
@@ -82,7 +89,7 @@ SYNTAX = {
     "trailing_comma": text(_trailing_commas),
     "single_quotes": text(lambda v: json.dumps(v).replace('"', "'")),
     "unquoted_keys": text(lambda v: re.sub(r'"(\w+)":', r"\1:", json.dumps(v))),
-    "python_literals": text(_python_literals),
+    "python_literals": _python_literals,
     "truncated": text(_truncated),
     "comments": text(_commented),
 }
