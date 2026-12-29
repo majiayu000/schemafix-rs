@@ -90,19 +90,18 @@ impl fmt::Display for JsonPointer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.0.is_empty() {
             f.write_str("(root)")
-        } else if self.0.bytes().any(|byte| byte < 0x20) {
-            // Keep the human-readable pointer on one line. as_str() remains
-            // the raw RFC 6901 pointer for lookups and programmatic callers.
-            write_quoted_pointer(f, &self.0)
         } else {
-            f.write_str(&self.0)
+            write_diagnostic_text(f, &self.0)
         }
     }
 }
 
 // ASCII syntax bytes are UTF-8 boundaries, so each untouched span can
 // be written as-is, including any non-ASCII characters in the pointer.
-fn write_quoted_pointer(f: &mut fmt::Formatter<'_>, path: &str) -> fmt::Result {
+pub(crate) fn write_diagnostic_text(f: &mut fmt::Formatter<'_>, path: &str) -> fmt::Result {
+    if !path.bytes().any(|byte| byte < 0x20) {
+        return f.write_str(path);
+    }
     f.write_str("\"")?;
     let mut start = 0;
     for (index, byte) in path.bytes().enumerate() {

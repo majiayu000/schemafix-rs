@@ -18,7 +18,9 @@ impl fmt::Display for DisplayHint<'_> {
 
 pub(crate) fn render(errors: &[SchemaViolation]) -> String {
     let capacity = errors.iter().fold(HEADER.len(), |size, error| {
-        size + "\n- : ".len() + pointer_display_len(error.path.as_str()) + error.message.len()
+        size + "\n- : ".len()
+            + pointer_display_len(error.path.as_str())
+            + diagnostic_display_len(&error.message)
     });
     let mut text = String::with_capacity(capacity);
     write_to(&mut text, errors).expect("writing to a String cannot fail");
@@ -39,6 +41,10 @@ fn pointer_display_len(path: &str) -> usize {
     if path.is_empty() {
         return "(root)".len();
     }
+    diagnostic_display_len(path)
+}
+
+fn diagnostic_display_len(path: &str) -> usize {
     if !path.bytes().any(|byte| byte < 0x20) {
         return path.len();
     }
