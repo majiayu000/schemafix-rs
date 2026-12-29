@@ -47,10 +47,15 @@ def same(a, b) -> bool:
     return type(a) is type(b) and a == b
 
 
-def rust_versions(names):
-    lock = tomllib.loads((BENCH / "rust" / "Cargo.lock").read_text())
-    found = {p["name"]: p["version"] for p in lock["package"]}
-    return {n: found.get(n, "?") for n in names}
+def rust_versions(names, lock_path):
+    if not lock_path.is_file():
+        raise ValueError(f"missing measured Rust lockfile {lock_path}; pass --rust-lock with the run's Cargo.lock")
+    lock = tomllib.loads(lock_path.read_text())
+    found = defaultdict(set)
+    for package in lock["package"]:
+        found[package["name"]].add(package["version"])
+    # A name alone cannot distinguish two dependency versions in the same build.
+    return {name: next(iter(found[name])) if len(found[name]) == 1 else "?" for name in names}
 
 
 def percentile(sorted_ns, q):
@@ -117,7 +122,7 @@ def result_paths(directory):
     return sorted(outputs.values())
 
 
-def timing_summary(path, cases):
+def timing_summary(path, cases, rust_lock=None):
     t = json.loads(path.read_text())
     tool = path.name.removesuffix(".timing.json")
     if "tool" in t and t["tool"] != tool:
@@ -138,7 +143,7 @@ def timing_summary(path, cases):
     total = sum(ns)
     versions = t["versions"]
     if t["language"] == "rust":
-        versions = rust_versions(versions)
+        versions = rust_versions(versions, rust_lock or path.with_name("rust.Cargo.lock"))
     return {
         "language": t["language"],
         "versions": versions,
@@ -157,6 +162,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--corpus", type=Path, default=BENCH / "data" / "corpus.jsonl")
+    parser.add_argument("--rust-lock", type=Path, help="Cargo.lock from the measured Rust build (default: <results>/rust.Cargo.lock)")
     args = parser.parse_args()
 
     cases = [load_value(line) for line in args.corpus.open()]
@@ -169,7 +175,7 @@ def main() -> None:
         summary[path.stem] = {
             "totals": totals,
             "categories": categories,
-            "timing": timing_summary(path.with_suffix(".timing.json"), cases),
+            "timing": timing_summary(path.with_suffix(".timing.json"), cases, args.rust_lock),
         }
     (args.results / "summary.json").write_text(json.dumps(summary, indent=2))
     for tool, s in summary.items():
