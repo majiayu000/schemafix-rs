@@ -20,18 +20,36 @@ pub(super) fn correct<'a>(
     let additional = schema.get("additionalProperties").filter(|value| {
         value.as_object().is_some_and(|map| !map.is_empty()) && !has_pattern_properties(schema)
     });
+    let mut additional_kind = None;
     if properties.is_some() || additional.is_some() {
         for (name, child) in object.iter_mut() {
-            // A declared empty property still wins over additionalProperties.
-            if let Some(child_schema) = properties.and_then(|p| p.get(name)).or(additional)
-                && let Some(map) = child_schema.as_object()
-            {
-                if super::enum_only(map) || (child.is_string() && super::typed_string_enum(map)) {
+            // A declared empty or boolean property still wins over additionalProperties.
+            let (child_schema, cached) = match properties.and_then(|p| p.get(name)) {
+                Some(schema) => (schema, None),
+                None => {
+                    let Some(schema) = additional else { continue };
+                    let Some(map) = schema.as_object() else {
+                        continue;
+                    };
+                    (
+                        schema,
+                        Some(*additional_kind.get_or_insert_with(|| ChildKind::classify(map))),
+                    )
+                }
+            };
+            if let Some(map) = child_schema.as_object() {
+                // Preserve lazy classification of declared properties. Only
+                // the shared fallback can reuse results across multiple keys.
+                if cached.map_or_else(|| super::enum_only(map), |kind| kind.enum_only)
+                    || (child.is_string()
+                        && cached.map_or_else(
+                            || super::typed_string_enum(map),
+                            |kind| kind.typed_string_enum,
+                        ))
+                {
                     super::enum_::correct_child(c, child, child_schema, || path.child_key(name));
                 } else {
-                    // All child correction paths use this same immutable
-                    // classification; avoid scanning the keywords repeatedly.
-                    let leaf = super::leaf_type(map);
+                    let leaf = cached.map_or_else(|| super::leaf_type(map), |kind| kind.leaf_type);
                     if super::array::unwrap_leaf_child(c, child, leaf, || path.child_key(name))
                         || super::scalar::correct_scalar_child(c, child, leaf, || {
                             path.child_key(name)
@@ -42,7 +60,8 @@ pub(super) fn correct<'a>(
                     {
                         continue;
                     }
-                    if !super::assertion_only(map)
+                    if !cached
+                        .map_or_else(|| super::assertion_only(map), |kind| kind.assertion_only)
                         && !leaf.is_some_and(|declared| super::matches_leaf_type(declared, child))
                     {
                         c.correct(child, child_schema, &path.child_key(name));
@@ -57,6 +76,27 @@ pub(super) fn correct<'a>(
     }
     if c.opts.drop_additional_properties {
         drop_additional(c, object, schema, properties, path);
+    }
+}
+
+// The same fallback schema is used for every unlisted key. Cache only its
+// immutable classification; value-dependent checks remain per child.
+#[derive(Clone, Copy)]
+struct ChildKind<'a> {
+    enum_only: bool,
+    typed_string_enum: bool,
+    leaf_type: Option<&'a Value>,
+    assertion_only: bool,
+}
+
+impl<'a> ChildKind<'a> {
+    fn classify(map: &'a Map<String, Value>) -> Self {
+        Self {
+            enum_only: super::enum_only(map),
+            typed_string_enum: super::typed_string_enum(map),
+            leaf_type: super::leaf_type(map),
+            assertion_only: super::assertion_only(map),
+        }
     }
 }
 
