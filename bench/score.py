@@ -1,7 +1,7 @@
 """Score every <results>/<tool>.jsonl against the corpus with one referee
 validator (Python jsonschema, Draft 2020-12) and summarise timings.
 
-    uv run --project bench/python python bench/score.py --results bench/results
+    uv run --project bench/python python bench/score.py --results bench/results/current
 """
 
 import argparse
@@ -105,6 +105,18 @@ def by_group(samples, cases):
     }
 
 
+def result_paths(directory):
+    outputs = {p.stem: p for p in directory.glob("*.jsonl")}
+    timings = {p.name.removesuffix(".timing.json") for p in directory.glob("*.timing.json")}
+    if not outputs and not timings:
+        raise ValueError(f"{directory}: no benchmark result files")
+    missing = sorted([f"{name}.jsonl" for name in timings - outputs.keys()]
+                     + [f"{name}.timing.json" for name in outputs.keys() - timings])
+    if missing:
+        raise ValueError(f"{directory}: missing benchmark files: {', '.join(missing)}")
+    return sorted(outputs.values())
+
+
 def timing_summary(path, cases):
     t = json.loads(path.read_text())
     reps = t["reps"]
@@ -149,7 +161,7 @@ def main() -> None:
     validators = {k: Referee(v) for k, v in schemas.items()}
 
     summary = {}
-    for path in sorted(args.results.glob("*.jsonl")):
+    for path in result_paths(args.results):
         totals, categories = score_tool(path, cases, validators)
         summary[path.stem] = {
             "totals": totals,
