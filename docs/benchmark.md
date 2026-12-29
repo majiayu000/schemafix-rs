@@ -4,9 +4,13 @@
 
 ## 复现
 
+历史表格、`bench/data/corpus.jsonl` 和已归档的结果对应[旧版生成器](https://github.com/majiayu000/schemafix-rs/tree/edcf80f34d87d10a4d016b3937e9e3b11975f97b/bench/corpus)：当时 90 个 python_literals 样本中，21 个与各自的 clean 样本完全相同。它们是合法 JSON，无需修复。历史分数未重算；要复现旧表，用上述提交和原语料。当前生成器保持 2070 条，只修改这 21 条，让 90 条都含有需要修复的 Python 字面量。请用新标签保存新结果：
+
 ```bash
-bench/run.sh after 5
+bench/run.sh current 5
 ```
+
+固定种子生成的新语料 SHA-1 为 `f4291b72427449328ffc2ad56caed8b4438d299e`。脚本会重新生成工作目录中的 `bench/data/corpus.jsonl`，不要把新语料与历史工具输出交叉打分。
 
 这条命令依次做：`uv sync`（Python 依赖）、`npm ci`（Node 依赖，装在 `bench/node/` 本地）、`cargo build --release`（`bench/rust`），用固定种子生成语料，在同一份语料上跑全部 10 个工具配置，最后用同一个裁判打分。第二个参数是重复轮数。
 

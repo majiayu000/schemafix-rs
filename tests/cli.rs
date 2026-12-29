@@ -201,3 +201,39 @@ fn schema_flag_reports_missing_value_before_another_option() {
         );
     }
 }
+
+#[test]
+fn closed_stderr_keeps_usage_and_output_errors_at_exit_3() {
+    let schema = schema_file("stderr-schema.json", SCHEMA);
+    for (input, code) in [
+        (r#"{"n":1}"#, 0),     // No diagnostics needed.
+        (r#"{"n":"1"}"#, 3),   // Fix record.
+        (r#"{"n":"one"}"#, 3), // Retry hint without a fix.
+    ] {
+        let input = schema_file("stderr-input.json", input);
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let status = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+            .arg("--schema")
+            .arg(&schema)
+            .stdin(std::fs::File::open(&input).unwrap())
+            .stdout(Stdio::null())
+            .stderr(writer)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(code), "{input:?}");
+        std::fs::remove_file(input).unwrap();
+    }
+    std::fs::remove_file(schema).unwrap();
+
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+        .arg("--bogus")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(3));
+}

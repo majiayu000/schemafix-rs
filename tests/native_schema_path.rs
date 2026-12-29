@@ -62,6 +62,10 @@ fn attached_schema_preserves_non_utf8_path_bytes() {
         std::env::temp_dir().join(format!("schemafix-native-attached-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let path = dir.join(OsString::from_vec(b"missing-\xff.json".to_vec()));
+    // Both missing names display identically. Make a lossy conversion hit a
+    // real, invalid JSON file instead, without creating a non-UTF-8 filename.
+    let lossy = dir.join("missing-\u{fffd}.json");
+    std::fs::write(&lossy, b"!").unwrap();
     let mut attached = OsString::from("--schema=");
     attached.push(path.as_os_str());
     let run = |args: &[&std::ffi::OsStr]| {
@@ -72,6 +76,7 @@ fn attached_schema_preserves_non_utf8_path_bytes() {
     };
     let separate = run(&["--schema".as_ref(), path.as_os_str()]);
     let attached = run(&[&attached]);
+    std::fs::remove_file(&lossy).unwrap();
     std::fs::remove_dir(&dir).unwrap();
 
     assert_eq!(separate.status.code(), Some(3));

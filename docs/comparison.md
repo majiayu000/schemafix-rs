@@ -90,6 +90,6 @@ BAML 的能力只来自它官方博客的说法，**全部未核实**，下表�
    本机输出：`3.0`→3；`1.5`→`"1.5"`；`"yes"`→True；`"1e30"`→1000000000000000019884624838656。另外 `{"n":[3]}` 会抛出 `Expected integer at $.n.`。
 2. ajv `coerceTypes:"array"` 的行为（在 `bench/node` 下执行）：
    ```bash
-   node -e "const A=require('ajv/dist/2020.js').default;const a=new A({coerceTypes:'array',strict:false});const v=a.compile({type:'object',properties:{n:{type:'integer'},s:{type:'string'},b:{type:'boolean'},z:{type:'null'}}});for(const d of [{n:'3.0'},{n:[3]},{s:1.5},{b:'yes'},{z:''},{z:'null'}]){console.log(JSON.stringify(d),v(d))}"
+   node -e "const A=require('ajv/dist/2020.js').default;const a=new A({coerceTypes:'array',strict:false});const v=a.compile({type:'object',properties:{n:{type:'integer'},s:{type:'string'},b:{type:'boolean'},z:{type:'null'}}});for(const d of [{n:'3.0'},{n:[3]},{s:1.5},{b:'yes'},{z:''},{z:'null'}]){const valid=v(d);console.log(JSON.stringify(d),valid)}"
    ```
    本机输出：`{"n":3} true`、`{"n":3} true`、`{"s":"1.5"} true`、`{"b":"yes"} false`、`{"z":null} true`、`{"z":"null"} false`。

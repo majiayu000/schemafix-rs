@@ -25,6 +25,8 @@ def main() -> None:
     parser.add_argument("--per-schema", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.per_schema < 1:
+        parser.error("--per-schema must be a positive integer")
 
     rng = random.Random(args.seed)
     records = []

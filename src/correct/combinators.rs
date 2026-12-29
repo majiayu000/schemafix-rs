@@ -277,8 +277,7 @@ fn scoped_direct_branch(
     draft: jsonschema::Draft,
     branch: &Value,
 ) -> Option<jsonschema::Validator> {
-    if draft.create_resource_ref(root).id().is_some()
-        || draft.create_resource_ref(branch).id().is_some()
+    if draft.create_resource_ref(branch).id().is_some()
         || !["$defs", "definitions"]
             .iter()
             .any(|key| root.get(key).is_some() && branch.get(key).is_some())

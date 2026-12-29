@@ -4,7 +4,11 @@
 set -euo pipefail
 
 LABEL="${1:?usage: bench/run.sh <label> [reps]}"
-REPS="${2:-5}"
+REPS="${2-5}"
+if [[ ! $REPS =~ ^[1-9][0-9]*$ ]]; then
+  printf 'bench/run.sh: reps must be a positive decimal integer without leading zeros\n' >&2
+  exit 2
+fi
 SEED=20261126
 PER_SCHEMA=30
 BENCH="$(cd "$(dirname "$0")" && pwd)"

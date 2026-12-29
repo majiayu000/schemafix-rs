@@ -61,7 +61,7 @@ fn embedded_bindings_keep_resource_and_root_fallback_semantics() {
                 }
             });
             let fixer = Fixer::new(&schema).unwrap();
-            let raw = json!({"root":"5","row":{"flag":"true","local":"false","child":{"code":7}},"alias":"true","extension":"8"});
+            let raw = json!({"alias":"true","extension":"8","root":"5","row":{"child":{"code":7},"flag":"true","local":"false"}});
             let expected = json!({"root":5,"row":{"flag":true,"local":false,"child":{"code":"7"}},"alias":true,"extension":8});
             let outcome = fixer.fix(&raw.to_string());
             println!("PARITY {draft} {row_id} {outcome:?}");
