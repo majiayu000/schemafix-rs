@@ -157,6 +157,25 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
         // Parsing can lowercase E and insert an exponent's optional + sign.
         return equivalent_decimal_spelling(text, number);
     }
+    // Above 2^53 a shortest-roundtrip JSON decimal may denote a different
+    // integer from the exact binary value. Check the decimal we will emit
+    // as well as the full integer rendering below.
+    if number
+        .as_f64()
+        .is_some_and(|value| value.abs() > 9_007_199_254_740_992.0)
+    {
+        let mut buf = [0_u8; 32];
+        let capacity = buf.len();
+        let mut rest = buf.as_mut_slice();
+        if write!(&mut rest, "{number}").is_err() {
+            return false;
+        }
+        let used = capacity - rest.len();
+        let emitted = std::str::from_utf8(&buf[..used]).expect("number display is ASCII");
+        if !same_decimal(text, emitted) {
+            return false;
+        }
+    }
     // The shortest float representation can hide rounding of large integers.
     // Render integral floats in full; ordinary fractions use JSON's decimal form.
     // Finite f64 integral values have at most 309 decimal digits and a
@@ -182,6 +201,10 @@ fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
         };
         &fallback
     };
+    same_decimal(text, rendered)
+}
+
+fn same_decimal(text: &str, rendered: &str) -> bool {
     // Identical strict number spellings need no digit normalization.
     if text == rendered {
         return true;
