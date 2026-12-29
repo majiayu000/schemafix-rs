@@ -20,7 +20,7 @@ class Customer(BaseModel):
 class Item(BaseModel):
     sku: str
     quantity: int = Field(ge=1)
-    unit_price: float
+    unit_price: Union[int, float]
 
 
 class Order(BaseModel):
