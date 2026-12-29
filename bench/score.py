@@ -119,6 +119,9 @@ def result_paths(directory):
 
 def timing_summary(path, cases):
     t = json.loads(path.read_text())
+    tool = path.name.removesuffix(".timing.json")
+    if "tool" in t and t["tool"] != tool:
+        raise ValueError(f"{path}: recorded timing tool {t['tool']!r} does not match filename tool {tool!r}")
     reps = t["reps"]
     samples = t["samples_ns"]
     if not cases:
