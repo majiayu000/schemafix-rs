@@ -51,6 +51,14 @@ def call(fn, case, schema, validator, model):
         return None
 
 
+def output_line(case_id, output):
+    """Values that cannot be represented as JSON count as no output."""
+    try:
+        return json.dumps({"id": case_id, "output": output}, allow_nan=False)
+    except ValueError:
+        return json.dumps({"id": case_id, "output": None}, allow_nan=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tool", choices=TOOLS, required=True)
@@ -81,7 +89,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     with (args.out / f"{args.tool}.jsonl").open("w") as fh:
         for case, output in zip(cases, outputs):
-            fh.write(json.dumps({"id": case["id"], "output": output}) + "\n")
+            fh.write(output_line(case["id"], output) + "\n")
     timing = {
         "tool": args.tool,
         "language": "python",
