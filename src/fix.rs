@@ -38,6 +38,14 @@ impl JsonPointer {
             pointer.push_str(token);
             return Self(pointer);
         }
+        if token.len() >= 64 && extra < token.len() / 8 {
+            // Sparse escapes in long UTF-8 keys can copy entire unchanged
+            // spans, avoiding character-by-character decoding and encoding.
+            TokenWriter(&mut pointer)
+                .write_str(token)
+                .expect("writing to a String cannot fail");
+            return Self(pointer);
+        }
         for ch in token.chars() {
             match ch {
                 '~' => pointer.push_str("~0"),
