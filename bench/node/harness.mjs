@@ -33,7 +33,7 @@ const options = AJV_OPTIONS[args.tool];
 if (!options) throw new Error(`unknown tool ${args.tool}`);
 
 const ajv = new Ajv2020.default(options);
-const validators = {};
+const validators = Object.create(null);
 for (const file of readdirSync(args.schemas).filter((f) => f.endsWith(".json"))) {
   const schema = JSON.parse(readFileSync(join(args.schemas, file), "utf8"));
   validators[basename(file, ".json")] = ajv.compile(schema);
@@ -43,6 +43,13 @@ const cases = readFileSync(args.corpus, "utf8")
   .split("\n")
   .filter(Boolean)
   .map((line) => JSON.parse(line));
+
+// A missing schema is a corpus/configuration error, not a model rejection.
+for (const c of cases) {
+  if (!Object.hasOwn(validators, c.schema)) {
+    throw new Error(`case ${c.id}: unknown schema ${JSON.stringify(c.schema)}`);
+  }
+}
 
 function run(c) {
   try {
