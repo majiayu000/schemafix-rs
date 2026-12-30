@@ -87,16 +87,18 @@ fn run() -> Result<u8, String> {
     {
         write_stdout(value)?;
     }
-    for fix in outcome.fixes() {
-        writeln!(std::io::stderr().lock(), "fixed {fix}")
-            .map_err(|err| format!("cannot write stderr: {err}"))?;
-    }
-    if let Some(hint) = outcome.retry_hint_display() {
-        // Keep formatting writes buffered and bounded instead of retaining the
-        // entire retry prompt just to print it.
+    let hint = outcome.retry_hint_display();
+    if !outcome.fixes().is_empty() || hint.is_some() {
+        // Audit records stream multiple display fragments per line. Buffer
+        // them together with the hint, without materializing either as text.
         let mut err = std::io::BufWriter::new(std::io::stderr().lock());
-        writeln!(err, "{hint}")
-            .and_then(|()| err.flush())
+        for fix in outcome.fixes() {
+            writeln!(err, "fixed {fix}").map_err(|err| format!("cannot write stderr: {err}"))?;
+        }
+        if let Some(hint) = hint {
+            writeln!(err, "{hint}").map_err(|err| format!("cannot write stderr: {err}"))?;
+        }
+        err.flush()
             .map_err(|err| format!("cannot write stderr: {err}"))?;
     }
     Ok(match outcome {
