@@ -1,9 +1,9 @@
 """Generate the synthetic benchmark corpus.
 
-    uv run --project bench/python python bench/corpus/gen.py --seed 20261126 --per-schema 30
+    uv run --project bench/python python bench/corpus/gen.py --seed 20261126 --per-schema 30 --out bench/data/current.jsonl
 
 Every record is synthetic: a random valid instance (truth.py) plus one
-corruption (corrupt.py). Output: bench/data/corpus.jsonl
+corruption (corrupt.py). Output: UTF-8 JSON Lines with LF line endings.
 """
 
 import argparse
@@ -52,7 +52,7 @@ def main() -> None:
                         }
                     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w") as fh:
+    with args.out.open("w", encoding="utf-8", newline="\n") as fh:
         for record in records:
             fh.write(json.dumps(record) + "\n")
     print(f"wrote {len(records)} records to {args.out} (seed={args.seed})")
