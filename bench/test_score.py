@@ -115,6 +115,39 @@ class ScoreSubsetTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(summary["totals"]["correct"], 2)
 
+    def test_rust_versions_follow_the_measured_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results = root / "results"
+            results.mkdir()
+            corpus = root / "cases.jsonl"
+            corpus.write_text(json.dumps({"id": "a", "schema": "weather", "group": "trap",
+                                          "category": "sample", "expect": "reject"}) + "\n")
+            (results / "sample.jsonl").write_text('{"id":"a","output":null}\n')
+            (results / "sample.timing.json").write_text(json.dumps({
+                "tool": "sample", "language": "rust", "versions": ["jsonschema", "dep", "absent"],
+                "reps": 1, "bytes_per_pass": 1, "samples_ns": [1000],
+            }))
+            cmd = [sys.executable, str(SCORE), "--results", str(results), "--corpus", str(corpus)]
+            summary = results / "summary.json"
+            previous = b'{"previous": true}\n'
+            summary.write_bytes(previous)
+            run = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("--rust-lock", run.stderr)
+            self.assertEqual(summary.read_bytes(), previous)
+            for filename, args, version in (("rust.Cargo.lock", [], "0.1.0"),
+                                             ("older.lock", ["--rust-lock"], "0.0.9")):
+                lock = (root if args else results) / filename
+                lock.write_text(f'[[package]]\nname="jsonschema"\nversion="{version}"\n'
+                                '[[package]]\nname="dep"\nversion="1"\n'
+                                '[[package]]\nname="dep"\nversion="2"\n')
+                run = subprocess.run(cmd + (args + [str(lock)] if args else []),
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                versions = json.loads(summary.read_text())["sample"]["timing"]["versions"]
+                self.assertEqual(versions, {"jsonschema": version, "dep": "?", "absent": "?"})
+
     def test_timing_tool_must_match_its_filename(self):
         run, summary = self.run_score([("value", WEATHER)], timing_tool="other")
         self.assertNotEqual(run.returncode, 0)
