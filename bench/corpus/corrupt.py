@@ -62,6 +62,16 @@ _JSON_ATOM = re.compile(r'"(?:\\.|[^"\\])*"|true|false|null')
 _PY_ATOM = {"true": "True", "false": "False", "null": "None"}
 
 
+def _single_quotes(value):
+    def quote(match):
+        token = match[0]
+        if token[0] != '"':
+            return token  # Leave JSON true, false and null alone.
+        return "'" + token[1:-1].replace("'", r"\'") + "'"
+
+    return _JSON_ATOM.sub(quote, json.dumps(value))
+
+
 def _python_literals(schema, truth, rng):
     # Orders have no booleans; make the nullable notes field a real literal.
     if schema == "order":
@@ -88,7 +98,7 @@ SYNTAX = {
     ),
     "prose_inline": text(lambda v: "Sure! The arguments are: " + json.dumps(v) + " Hope this helps."),
     "trailing_comma": text(_trailing_commas),
-    "single_quotes": text(lambda v: json.dumps(v).replace('"', "'")),
+    "single_quotes": text(_single_quotes),
     "unquoted_keys": text(lambda v: re.sub(r'"(\w+)":', r"\1:", json.dumps(v))),
     "python_literals": _python_literals,
     "truncated": text(_truncated),
