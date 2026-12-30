@@ -10,7 +10,9 @@ import argparse
 import copy
 import json
 import random
+import stat
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from corrupt import SCHEMA_FIXES, SYNTAX
 from traps import EXPECT_TRUTH_TRAPS, TRAPS
@@ -52,9 +54,25 @@ def main() -> None:
                         }
                     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w", encoding="utf-8", newline="\n") as fh:
-        for record in records:
-            fh.write(json.dumps(record) + "\n")
+    # Follow an existing output symlink just as open("w") did, but publish a
+    # complete regular file only after serialization and close both succeed.
+    destination = args.out.resolve()
+    try:
+        existing = destination.stat()
+    except FileNotFoundError:
+        mode = None
+    else:
+        if not stat.S_ISREG(existing.st_mode):
+            raise ValueError("corpus output must be a regular file")
+        mode = stat.S_IMODE(existing.st_mode)
+    with TemporaryDirectory(prefix=".schemafix-corpus-", dir=destination.parent) as tmp:
+        staged = Path(tmp) / "corpus.jsonl"
+        with staged.open("w", encoding="utf-8", newline="\n") as fh:
+            for record in records:
+                fh.write(json.dumps(record) + "\n")
+        if mode is not None:
+            staged.chmod(mode)
+        staged.replace(destination)
     print(f"wrote {len(records)} records to {args.out} (seed={args.seed})")
 
 
