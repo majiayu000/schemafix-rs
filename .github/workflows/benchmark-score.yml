@@ -40,3 +40,4 @@ jobs:
           "$python" -m pip install "jsonschema==$version"
           "$python" -m unittest discover -s bench -p test_score.py
           "$python" -m unittest discover -s bench -p test_corpus_truth.py
+          "$python" -m unittest discover -s bench/corpus -p 'test_*.py'
