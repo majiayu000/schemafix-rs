@@ -54,7 +54,8 @@ def text(transform):
 
 
 def _trailing_commas(v):
-    return re.sub(r'(?<=[^\[{,\s])(\s*)([}\]])', r",\1\2", json.dumps(v, indent=2))
+    # Pretty-printed nonempty containers close on their own line; string newlines are escaped.
+    return re.sub(r"\n( *[}\]])", r",\n\1", json.dumps(v, indent=2))
 
 
 _JSON_ATOM = re.compile(r'"(?:\\.|[^"\\])*"|true|false|null')
