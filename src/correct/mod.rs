@@ -34,6 +34,7 @@ pub(crate) struct Corrector<'a> {
     draft: jsonschema::Draft,
     reference_cache: ReferenceCache<'a>,
     default_cache: HashMap<ScopedKey, Option<&'a Value>>,
+    conjunctive_cache: HashMap<usize, Vec<(&'a str, &'a Value)>>,
     fixes: Vec<Fix>,
 }
 
@@ -46,6 +47,7 @@ impl<'a> Corrector<'a> {
             draft: resources.draft(root).expect("compiled schema resource"),
             reference_cache: HashMap::new(),
             default_cache: HashMap::new(),
+            conjunctive_cache: HashMap::new(),
             fixes: Vec::new(),
         }
     }
@@ -88,9 +90,11 @@ impl<'a> Corrector<'a> {
             nested.fixes = std::mem::take(&mut self.fixes);
             nested.reference_cache = std::mem::take(&mut self.reference_cache);
             nested.default_cache = std::mem::take(&mut self.default_cache);
+            nested.conjunctive_cache = std::mem::take(&mut self.conjunctive_cache);
             nested.correct_at_depth(value, schema, path, ref_depth, resource);
             self.reference_cache = nested.reference_cache;
             self.default_cache = nested.default_cache;
+            self.conjunctive_cache = nested.conjunctive_cache;
             self.fixes = nested.fixes;
             return;
         }

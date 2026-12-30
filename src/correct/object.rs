@@ -129,18 +129,41 @@ fn fill_defaults<'a>(
 /// A required key and its default can be split between unconditional
 /// conjuncts. Only join direct declarations: nested alternatives and
 /// reference scopes are not interchangeable with this object.
-fn fill_conjunctive_defaults(
-    c: &mut Corrector<'_>,
+fn fill_conjunctive_defaults<'a>(
+    c: &mut Corrector<'a>,
     object: &mut Map<String, Value>,
-    schema: &Value,
+    schema: &'a Value,
     path: &JsonPointer,
 ) {
     let Some(parts) = schema.get("allOf").and_then(Value::as_array) else {
         return;
     };
+    let candidates = c
+        .conjunctive_cache
+        .entry(std::ptr::from_ref(schema) as usize)
+        .or_insert_with(|| conjunctive_candidates(schema, parts));
+    for &(name, default) in candidates.iter() {
+        if object.contains_key(name) {
+            continue;
+        }
+        object.insert(name.to_owned(), default.clone());
+        c.fixes.push(Fix {
+            path: path.child_key(name),
+            kind: FixKind::FillDefault,
+            before: None,
+            after: Some(default.clone()),
+        });
+    }
+}
+
+// The member declarations are immutable for a correction run. Resolve
+// their unconditional candidates once per visited schema; recheck presence
+// and preserve declaration order on every instance.
+fn conjunctive_candidates<'a>(schema: &'a Value, parts: &'a [Value]) -> Vec<(&'a str, &'a Value)> {
+    let mut candidates = Vec::new();
     let members = || std::iter::once(schema).chain(parts);
     if members().any(|s| s.get("$ref").is_some()) {
-        return;
+        return candidates;
     }
 
     for member in members() {
@@ -148,7 +171,7 @@ fn fill_conjunctive_defaults(
             continue;
         };
         for name in required.iter().filter_map(Value::as_str) {
-            if object.contains_key(name) || conjunctive_property(member, name).is_some() {
+            if conjunctive_property(member, name).is_some() {
                 continue;
             }
             // Do not choose between competing definitions or interpret a
@@ -161,10 +184,11 @@ fn fill_conjunctive_defaults(
                 continue;
             }
             if let Some(default) = property.get("default") {
-                insert_default(c, object, name, default, path);
+                candidates.push((name, default));
             }
         }
     }
+    candidates
 }
 
 // True and annotation-only properties without a default do not compete with
