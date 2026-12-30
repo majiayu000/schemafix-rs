@@ -69,14 +69,14 @@ def _single_quotes(value):
             return token  # Leave JSON true, false and null alone.
         return "'" + token[1:-1].replace("'", r"\'") + "'"
 
-    return _JSON_ATOM.sub(quote, json.dumps(value))
+    return _JSON_ATOM.sub(quote, json.dumps(value, ensure_ascii=False))
 
 
 def _python_literals(schema, truth, rng):
     # Orders have no booleans; make the nullable notes field a real literal.
     if schema == "order":
         truth["notes"] = None
-    raw = _JSON_ATOM.sub(lambda m: _PY_ATOM.get(m[0], m[0]), json.dumps(truth))
+    raw = _JSON_ATOM.sub(lambda m: _PY_ATOM.get(m[0], m[0]), json.dumps(truth, ensure_ascii=False))
     return truth, raw
 
 
