@@ -113,3 +113,45 @@ fn unwrap_leaf_properties_eliminate_redundant_pointer_allocation() {
     eprintln!("property unwrap: {a}, traversal {b}");
     assert!(a + 1000 <= b, "{a} vs {b}");
 }
+
+#[test]
+fn union_leaf_singletons_avoid_redundant_pointer_allocation() {
+    let raw = json!(vec![json!({"a/~":[true],"number":[5]}); 1024]).to_string();
+    let schema = |all| {
+        let mut leaf = json!({"type":["boolean","integer"]});
+        if all {
+            leaf["allOf"] = json!([{}]);
+        }
+        json!({"items":{"properties":{"a/~":leaf,"number":leaf}}})
+    };
+    let (out, a) = measured(&Fixer::new(&schema(false)).unwrap(), &raw);
+    let (control, b) = measured(&Fixer::new(&schema(true)).unwrap(), &raw);
+    assert_eq!(out, control);
+    assert_eq!(out.fixes().len(), 2048);
+    assert_eq!(
+        out.value(),
+        Some(&json!(vec![json!({"a/~":true,"number":5}); 1024]))
+    );
+    eprintln!("union unwrap {a}, traversal {b}");
+    assert!(a + 2000 <= b, "{a} vs {b}");
+}
+
+#[test]
+fn union_leaf_unwrap_preserves_followup_conversions_and_array_acceptance() {
+    for types in [
+        json!(["boolean", "integer"]),
+        json!(["string", "object"]),
+        json!(["number", "null"]),
+        json!(["array", "boolean"]),
+        json!(["integer", "string"]),
+    ] {
+        let input = json!([[true],[5],["true"],["5"],[null],[{"a":1}],["literal"],[],[false,true]]);
+        let schema = json!({"items":{"type":types}});
+        let mut control = schema.clone();
+        control["items"]["allOf"] = json!([{}]);
+        assert_eq!(
+            Fixer::new(&schema).unwrap().fix(&input.to_string()),
+            Fixer::new(&control).unwrap().fix(&input.to_string())
+        );
+    }
+}
