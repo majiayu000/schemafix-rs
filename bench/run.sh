@@ -16,10 +16,26 @@ OUT="$BENCH/results/$LABEL"
 CORPUS="$BENCH/data/corpus.jsonl"
 SCHEMAS="$BENCH/schemas"
 mkdir -p "$OUT"
+# Never attach today's dependency versions to timing files from an older build.
+LOCK="$BENCH/rust/Cargo.lock"
+SNAPSHOT="$OUT/rust.Cargo.lock"
+if [[ -f "$SNAPSHOT" ]]; then
+  if ! cmp -s "$LOCK" "$SNAPSHOT"; then
+    printf 'bench/run.sh: Rust lockfile differs from this label; use a new label\n' >&2
+    exit 2
+  fi
+else
+  for timing in "$OUT"/*.timing.json; do
+    [[ -e "$timing" ]] || continue
+    printf 'bench/run.sh: existing timings have no recorded Rust lockfile; use a new label\n' >&2
+    exit 2
+  done
+  cp "$LOCK" "$SNAPSHOT"
+fi
 
 (cd "$BENCH/python" && uv sync -q)
 (cd "$BENCH/node" && npm ci --silent)
-(cd "$BENCH/rust" && cargo build --release -q)
+(cd "$BENCH/rust" && cargo build --release --locked -q)
 
 (cd "$BENCH/corpus" && uv run --project "$BENCH/python" python gen.py \
   --seed "$SEED" --per-schema "$PER_SCHEMA" --out "$CORPUS")

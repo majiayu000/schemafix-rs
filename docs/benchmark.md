@@ -14,6 +14,8 @@ bench/run.sh current 5
 
 这条命令依次做：`uv sync`（Python 依赖）、`npm ci`（Node 依赖，装在 `bench/node/` 本地）、`cargo build --release`（`bench/rust`），用固定种子生成语料，在同一份语料上跑全部 10 个工具配置，最后用同一个裁判打分。第二个参数是重复轮数。
 
+新标签下的 `rust.Cargo.lock` 记录本轮 Rust 构建使用的依赖版本。单独重算旧结果时，应将 `--rust-lock` 指向测量当时的锁文件，并使用同期语料。仓库内三组历史结果的[归档锁文件](https://github.com/majiayu000/schemafix-rs/blob/5a71086eac6caaea0f767eb1fecb3ad9929a1250/bench/rust/Cargo.lock)与当前锁文件不同。
+
 ## 环境（`bench/results/after/env.json`）
 
 | 项 | 值 |
