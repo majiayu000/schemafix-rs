@@ -126,7 +126,20 @@ def result_paths(directory):
     return sorted(outputs.values())
 
 
-def timing_summary(path, cases, rust_lock=None):
+def corpus_bytes(cases):
+    # Score-only subsets can omit raw altogether; measured corpora include it on every row.
+    if not any("raw" in case for case in cases):
+        return None
+    total = 0
+    for case in cases:
+        raw = case.get("raw")
+        if not isinstance(raw, str):
+            raise ValueError(f"case {case['id']!r}: raw must be a string on every measured corpus row")
+        total += len(raw.encode("utf-8"))
+    return total
+
+
+def timing_summary(path, cases, rust_lock=None, *, input_bytes=None):
     t = json.loads(path.read_text())
     tool = path.name.removesuffix(".timing.json")
     if "tool" in t and t["tool"] != tool:
@@ -143,6 +156,12 @@ def timing_summary(path, cases, rust_lock=None):
             f"{path}: expected {expected} timing samples ({len(cases)} cases x {reps} reps), "
             f"got {len(samples)}"
         )
+    measured_bytes = t["bytes_per_pass"]
+    if type(measured_bytes) is not int or measured_bytes < 0:
+        raise ValueError(f"{path}: bytes_per_pass must be a nonnegative integer")
+    if input_bytes is not None and measured_bytes != input_bytes:
+        raise ValueError(f"{path}: recorded {measured_bytes} input bytes per pass; "
+                         f"the selected corpus has {input_bytes} UTF-8 bytes")
     ns = sorted(samples)
     total = sum(ns)
     versions = t["versions"]
@@ -154,7 +173,7 @@ def timing_summary(path, cases, rust_lock=None):
         "reps": reps,
         "calls": len(ns),
         "ops_per_sec": len(ns) / total * 1e9,
-        "mb_per_sec": t["bytes_per_pass"] * reps / total * 1e3,
+        "mb_per_sec": measured_bytes * reps / total * 1e3,
         "p50_us": percentile(ns, 0.50) / 1e3,
         "p99_us": percentile(ns, 0.99) / 1e3,
         "mean_us": statistics.fmean(ns) / 1e3,
@@ -173,13 +192,14 @@ def main() -> None:
     schemas = {p.stem: load_value(p.read_text()) for p in (BENCH / "schemas").glob("*.json")}
     validators = {k: Referee(v) for k, v in schemas.items()}
 
+    input_bytes = corpus_bytes(cases)
     summary = {}
     for path in result_paths(args.results):
         totals, categories = score_tool(path, cases, validators)
         summary[path.stem] = {
             "totals": totals,
             "categories": categories,
-            "timing": timing_summary(path.with_suffix(".timing.json"), cases, args.rust_lock),
+            "timing": timing_summary(path.with_suffix(".timing.json"), cases, args.rust_lock, input_bytes=input_bytes),
         }
     (args.results / "summary.json").write_text(json.dumps(summary, indent=2))
     for tool, s in summary.items():
