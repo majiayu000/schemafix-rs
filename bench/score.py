@@ -17,9 +17,13 @@ import jsonschema
 BENCH = Path(__file__).parent
 
 
+def reject_constant(token):
+    raise ValueError(f"invalid JSON numeric constant: {token}")
+
+
 def load_value(text):
     """Preserve JSON fractions and exponent spellings for the referee."""
-    return json.loads(text, parse_float=Decimal)
+    return json.loads(text, parse_float=Decimal, parse_constant=reject_constant)
 
 
 def is_integer(checker, value):
