@@ -14,7 +14,7 @@ WEATHER = {"location": "test", "unit": "celsius", "days": 1, "include_hourly": F
 
 class ScoreSubsetTests(unittest.TestCase):
     def run_score(self, rows, *, reps=1, samples=None, case_ids=None, output_rows=None,
-                  timing_tool="sample", raw_inputs=None, measured_bytes=100):
+                  timing_tool="sample", case_overrides=None, measured_bytes=100):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             results = root / "results"
@@ -30,9 +30,9 @@ class ScoreSubsetTests(unittest.TestCase):
                     "expected": WEATHER if expect == "value" else None,
                 })
                 outputs.append({"id": case_id, "output": output})
-            if raw_inputs is not None:
-                for case, raw_fields in zip(cases, raw_inputs, strict=True):
-                    case.update(raw_fields)
+            if case_overrides is not None:
+                for case, fields in zip(cases, case_overrides, strict=True):
+                    case.update(fields)
             if output_rows is not None:
                 outputs = [{"id": key, "output": value} for key, value in output_rows]
             corpus = root / "cases.jsonl"
@@ -141,6 +141,20 @@ class ScoreSubsetTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(summary["totals"]["passed"], 1)
 
+    def test_invalid_oracles_cannot_receive_scores(self):
+        rows = [("reject", None)]
+        for fields, error in (
+            ({"expect": "valeu"}, "expect must be 'value' or 'reject'"),
+            ({"schema": "weahter"}, "unknown benchmark schema 'weahter'"),
+            ({"expect": "value", "expected": {"days": 99}}, "expected value must satisfy schema"),
+            ({"expected": WEATHER}, "reject cases cannot specify an expected value"),
+        ):
+            with self.subTest(fields=fields):
+                run, summary = self.run_score(rows, case_overrides=[fields])
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("case '0': " + error, run.stderr)
+                self.assertIsNone(summary)
+
     def test_result_ids_match_the_corpus_once(self):
         rows = [("value", WEATHER), ("reject", None)]
         for case_ids, outputs, error in (
@@ -205,18 +219,18 @@ class ScoreSubsetTests(unittest.TestCase):
                                   (True, "bytes_per_pass must be a nonnegative integer"),
                                   (-1, "bytes_per_pass must be a nonnegative integer")):
             with self.subTest(byte_count=byte_count):
-                run, summary = self.run_score(rows, raw_inputs=inputs, measured_bytes=byte_count)
+                run, summary = self.run_score(rows, case_overrides=inputs, measured_bytes=byte_count)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn(error, run.stderr)
                 self.assertIsNone(summary)
         for missing in ({}, {"raw": None}):
             with self.subTest(missing=missing):
-                run, summary = self.run_score(rows, raw_inputs=[inputs[0], missing], measured_bytes=3)
+                run, summary = self.run_score(rows, case_overrides=[inputs[0], missing], measured_bytes=3)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn("case '1': raw must be a string", run.stderr)
                 self.assertIsNone(summary)
         run, summary = self.run_score(rows, reps=2, samples=[1000] * 4,
-                                      raw_inputs=inputs, measured_bytes=4)
+                                      case_overrides=inputs, measured_bytes=4)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(summary["timing"]["mb_per_sec"], 2.0)
 
