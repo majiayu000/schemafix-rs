@@ -14,7 +14,7 @@ WEATHER = {"location": "test", "unit": "celsius", "days": 1, "include_hourly": F
 
 class ScoreSubsetTests(unittest.TestCase):
     def run_score(self, rows, *, reps=1, samples=None, case_ids=None, output_rows=None,
-                  timing_tool="sample"):
+                  timing_tool="sample", raw_inputs=None, measured_bytes=100):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             results = root / "results"
@@ -30,6 +30,9 @@ class ScoreSubsetTests(unittest.TestCase):
                     "expected": WEATHER if expect == "value" else None,
                 })
                 outputs.append({"id": case_id, "output": output})
+            if raw_inputs is not None:
+                for case, raw_fields in zip(cases, raw_inputs, strict=True):
+                    case.update(raw_fields)
             if output_rows is not None:
                 outputs = [{"id": key, "output": value} for key, value in output_rows]
             corpus = root / "cases.jsonl"
@@ -37,7 +40,7 @@ class ScoreSubsetTests(unittest.TestCase):
             (results / "sample.jsonl").write_text("".join(json.dumps(row) + "\n" for row in outputs))
             (results / "sample.timing.json").write_text(json.dumps({
                 "tool": timing_tool, "language": "python", "versions": {}, "reps": reps,
-                "bytes_per_pass": 100, "samples_ns": [1000] * len(rows) if samples is None else samples,
+                "bytes_per_pass": measured_bytes, "samples_ns": [1000] * len(rows) if samples is None else samples,
             }))
             run = subprocess.run(
                 [sys.executable, str(SCORE), "--corpus", str(corpus), "--results", str(results)],
@@ -166,6 +169,28 @@ class ScoreSubsetTests(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("recorded timing tool 'other' does not match filename tool 'sample'", run.stderr)
         self.assertIsNone(summary)
+
+    def test_measured_input_bytes_match_the_selected_corpus(self):
+        rows = [("value", WEATHER), ("reject", None)]
+        inputs = [{"raw": "雪"}, {"raw": "a"}]
+        for byte_count, error in ((2, "selected corpus has 4 UTF-8 bytes"),
+                                  (True, "bytes_per_pass must be a nonnegative integer"),
+                                  (-1, "bytes_per_pass must be a nonnegative integer")):
+            with self.subTest(byte_count=byte_count):
+                run, summary = self.run_score(rows, raw_inputs=inputs, measured_bytes=byte_count)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(error, run.stderr)
+                self.assertIsNone(summary)
+        for missing in ({}, {"raw": None}):
+            with self.subTest(missing=missing):
+                run, summary = self.run_score(rows, raw_inputs=[inputs[0], missing], measured_bytes=3)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("case '1': raw must be a string", run.stderr)
+                self.assertIsNone(summary)
+        run, summary = self.run_score(rows, reps=2, samples=[1000] * 4,
+                                      raw_inputs=inputs, measured_bytes=4)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(summary["timing"]["mb_per_sec"], 2.0)
 
     def test_mismatched_timing_samples(self):
         rows = [("value", WEATHER), ("reject", None)]
