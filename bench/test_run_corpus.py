@@ -58,6 +58,30 @@ class CorpusProvenance(unittest.TestCase):
         self.assertNotIn("== schemafix", result.stdout)
         self.assertEqual(self.snapshot.read_text(), '{"raw":"a"}\n')
 
+    def check_raw_only_without_lock(self, *, has_corpus):
+        self.out.mkdir(parents=True)
+        raw = self.out / "schemafix.jsonl"
+        payload = b'{"id":"case-0","output":null}\n'
+        raw.write_bytes(payload)
+        if has_corpus:
+            self.snapshot.parent.mkdir()
+            self.snapshot.write_bytes(b'{"raw":"a"}\n')
+        result = self.run_case('{"raw":"a"}')
+        self.assertFalse((self.out / "rust.Cargo.lock").exists())
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no recorded Rust lockfile", result.stderr)
+        self.assertNotIn("== schemafix", result.stdout)
+        self.assertEqual(raw.read_bytes(), payload)
+        self.assertEqual(self.snapshot.exists(), has_corpus)
+        if has_corpus:
+            self.assertEqual(self.snapshot.read_bytes(), b'{"raw":"a"}\n')
+
+    def test_raw_only_without_snapshots_is_not_stamped(self):
+        self.check_raw_only_without_lock(has_corpus=False)
+
+    def test_raw_only_with_corpus_still_needs_original_lock(self):
+        self.check_raw_only_without_lock(has_corpus=True)
+
     def test_does_not_retroactively_stamp_results_without_a_snapshot(self):
         self.out.mkdir(parents=True)
         (self.out / "rust.Cargo.lock").write_text("fixture lock")

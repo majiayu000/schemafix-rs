@@ -25,9 +25,9 @@ if [[ -f "$SNAPSHOT" ]]; then
     exit 2
   fi
 else
-  for timing in "$OUT"/*.timing.json; do
-    [[ -e "$timing" ]] || continue
-    printf 'bench/run.sh: existing timings have no recorded Rust lockfile; use a new label\n' >&2
+  for result in "$OUT"/*.jsonl "$OUT"/*.timing.json; do
+    [[ -e "$result" ]] || continue
+    printf 'bench/run.sh: existing results have no recorded Rust lockfile; use a new label\n' >&2
     exit 2
   done
   cp "$LOCK" "$SNAPSHOT"
