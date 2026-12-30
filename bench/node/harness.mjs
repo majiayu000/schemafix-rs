@@ -75,19 +75,21 @@ for (let r = 0; r < reps; r++) {
   }
 }
 
+const pkg = (name) =>
+  JSON.parse(readFileSync(new URL(`./node_modules/${name}/package.json`, import.meta.url), "utf8")).version;
+const versions = { jsonrepair: pkg("jsonrepair"), ajv: pkg("ajv"), node: process.version };
+
 mkdirSync(args.out, { recursive: true });
 writeFileSync(
   join(args.out, `${args.tool}.jsonl`),
   cases.map((c, i) => JSON.stringify({ id: c.id, output: outputs[i] })).join("\n") + "\n",
 );
-const pkg = (name) =>
-  JSON.parse(readFileSync(join("node_modules", name, "package.json"), "utf8")).version;
 writeFileSync(
   join(args.out, `${args.tool}.timing.json`),
   JSON.stringify({
     tool: args.tool,
     language: "node",
-    versions: { jsonrepair: pkg("jsonrepair"), ajv: pkg("ajv"), node: process.version },
+    versions,
     reps,
     bytes_per_pass: cases.reduce((n, c) => n + Buffer.byteLength(c.raw), 0),
     samples_ns: samples,
