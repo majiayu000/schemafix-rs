@@ -5,6 +5,7 @@ validator (Python jsonschema, Draft 2020-12) and summarise timings.
 """
 
 import argparse
+import filecmp
 import json
 import statistics
 import tomllib
@@ -150,12 +151,17 @@ def timing_summary(path, cases, rust_lock=None, *, input_bytes=None):
         raise ValueError(f"{path}: cannot score timings for an empty corpus")
     if type(reps) is not int or reps < 1:
         raise ValueError(f"{path}: reps must be a positive integer")
+    if not isinstance(samples, list):
+        raise ValueError(f"{path}: samples_ns must be an array")
     expected = len(cases) * reps
     if len(samples) != expected:
         raise ValueError(
             f"{path}: expected {expected} timing samples ({len(cases)} cases x {reps} reps), "
             f"got {len(samples)}"
         )
+    for i, sample in enumerate(samples):
+        if type(sample) is not int or sample < 0:
+            raise ValueError(f"{path}: samples_ns[{i}] must be a nonnegative integer")
     measured_bytes = t["bytes_per_pass"]
     if type(measured_bytes) is not int or measured_bytes < 0:
         raise ValueError(f"{path}: bytes_per_pass must be a nonnegative integer")
@@ -164,6 +170,8 @@ def timing_summary(path, cases, rust_lock=None, *, input_bytes=None):
                          f"the selected corpus has {input_bytes} UTF-8 bytes")
     ns = sorted(samples)
     total = sum(ns)
+    if total == 0:
+        raise ValueError(f"{path}: total measured time must be positive")
     versions = t["versions"]
     if t["language"] == "rust":
         versions = rust_versions(versions, rust_lock or path.with_name("rust.Cargo.lock"))
@@ -184,11 +192,18 @@ def timing_summary(path, cases, rust_lock=None, *, input_bytes=None):
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--results", type=Path, required=True)
-    parser.add_argument("--corpus", type=Path, default=BENCH / "data" / "corpus.jsonl")
+    parser.add_argument("--corpus", type=Path, help="measured corpus (default: label snapshot, then bench/data/corpus.jsonl)")
     parser.add_argument("--rust-lock", type=Path, help="Cargo.lock from the measured Rust build (default: <results>/rust.Cargo.lock)")
     args = parser.parse_args()
 
-    cases = [load_value(line) for line in args.corpus.open()]
+    snapshot = args.results / "inputs" / "corpus.jsonl"
+    if snapshot.is_file():
+        if args.corpus is not None and not filecmp.cmp(args.corpus, snapshot, shallow=False):
+            parser.error("--corpus differs from the input recorded for this result label")
+        corpus = snapshot
+    else:
+        corpus = args.corpus or BENCH / "data" / "corpus.jsonl"
+    cases = [load_value(line) for line in corpus.open()]
     schemas = {p.stem: load_value(p.read_text()) for p in (BENCH / "schemas").glob("*.json")}
     validators = {k: Referee(v) for k, v in schemas.items()}
 

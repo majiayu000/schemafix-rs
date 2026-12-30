@@ -54,6 +54,34 @@ class ScoreSubsetTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return run.stdout, summary["totals"]
 
+    def test_label_snapshot_is_the_default_and_rejects_same_size_substitutions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp)
+            snapshot = results / "inputs/corpus.jsonl"
+            snapshot.parent.mkdir()
+            row = {"id": "a", "schema": "weather", "group": "syntax", "category": "clean",
+                   "raw": "A", "expect": "value", "expected": WEATHER}
+            snapshot.write_text(json.dumps(row) + "\n")
+            (results / "sample.jsonl").write_text(json.dumps({"id": "a", "output": WEATHER}) + "\n")
+            (results / "sample.timing.json").write_text(json.dumps({
+                "language": "python", "versions": {}, "reps": 1,
+                "bytes_per_pass": 1, "samples_ns": [1000],
+            }))
+            alternate = results / "copy"
+            alternate.write_bytes(snapshot.read_bytes())
+            cmd = [sys.executable, str(SCORE), "--results", str(results)]
+            for flags in ([], ["--corpus", str(alternate)]):
+                run = subprocess.run(cmd + flags, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn("correct 1/1", run.stdout)
+            summary = results / "summary.json"
+            before = summary.read_bytes()
+            alternate.write_text(json.dumps({**row, "raw": "B"}) + "\n")
+            run = subprocess.run(cmd + ["--corpus", str(alternate)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 2)
+            self.assertIn("--corpus differs", run.stderr)
+            self.assertEqual(summary.read_bytes(), before)
+
     def test_decimal_tokens_are_scored_at_their_json_precision(self):
         # Keep numeric spellings verbatim: floats in the test would hide the defect.
         def order(quantity, price):
@@ -200,6 +228,31 @@ class ScoreSubsetTests(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn(f"expected 4 timing samples (2 cases x 2 reps), got {count}", run.stderr)
                 self.assertIsNone(summary)
+
+    def test_timing_requires_elapsed_nanoseconds(self):
+        rows = [("value", WEATHER), ("reject", None)]
+        invalid = "samples_ns[1] must be a nonnegative integer"
+        for samples, message in (
+            ({"a": 1, "b": 2}, "samples_ns must be an array"),
+            ([1100, -100], invalid),
+            ([1000, True], invalid),
+            ([1000, 0.5], invalid),
+            ([1000, "5"], invalid),
+            ([1000, float("nan")], invalid),
+            ([1000, float("inf")], invalid),
+            ([0, 0], "total measured time must be positive"),
+        ):
+            with self.subTest(samples=samples):
+                run, summary = self.run_score(rows, samples=samples)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(message, run.stderr)
+                self.assertIsNone(summary)
+
+        # A single zero-duration call is possible at the timer's resolution.
+        run, summary = self.run_score(rows, samples=[0, 1000])
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(summary["timing"]["ops_per_sec"], 2_000_000)
+        self.assertEqual(summary["timing"]["by_group"]["syntax"]["p50_us"], 0)
 
     def test_timing_requires_nonempty_workload(self):
         for rows, reps, error in (
