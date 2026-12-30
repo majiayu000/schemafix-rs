@@ -4,7 +4,9 @@
 
 ## 复现
 
-历史表格、`bench/data/corpus.jsonl` 和已归档的结果对应[旧版生成器](https://github.com/majiayu000/schemafix-rs/tree/edcf80f34d87d10a4d016b3937e9e3b11975f97b/bench/corpus)：当时 90 个 python_literals 样本中，21 个与各自的 clean 样本完全相同。它们是合法 JSON，无需修复。历史分数未重算；要复现旧表，用上述提交和原语料。当前生成器保持 2070 条，只修改这 21 条，让 90 条都含有需要修复的 Python 字面量。请用新标签保存新结果：
+历史表格使用的是[归档语料](https://github.com/majiayu000/schemafix-rs/blob/5a71086eac6caaea0f767eb1fecb3ad9929a1250/bench/data/corpus.jsonl)：当时 90 个 python_literals 样本中，21 个与各自的 clean 样本完全相同，无需修复。要核对原表，请看同次提交里的 [before](https://github.com/majiayu000/schemafix-rs/blob/5a71086eac6caaea0f767eb1fecb3ad9929a1250/bench/results/before/summary.json)、[after](https://github.com/majiayu000/schemafix-rs/blob/5a71086eac6caaea0f767eb1fecb3ad9929a1250/bench/results/after/summary.json) 和 [after-rerun](https://github.com/majiayu000/schemafix-rs/blob/5a71086eac6caaea0f767eb1fecb3ad9929a1250/bench/results/after-rerun/summary.json)。要重新测量 after，请使用[归档当时的库、驱动和锁文件](https://github.com/majiayu000/schemafix-rs/tree/5a71086eac6caaea0f767eb1fecb3ad9929a1250)。before 测的是[上一版库](https://github.com/majiayu000/schemafix-rs/tree/7477e08f9e1e9d8be59c3e694b7fa078831d6202)，该提交本身还没有 bench/。相同语料不代表相同的库版本，重新计时也不保证复现原机器的吞吐数字。
+
+历史分数未重算。当前生成器保持 2070 条，只修改这 21 条，让 90 条都含有需要修复的 Python 字面量。请用新标签保存新结果：
 
 ```bash
 bench/run.sh current 5
