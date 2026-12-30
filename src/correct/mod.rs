@@ -234,12 +234,13 @@ fn assertion_only(keywords: &serde_json::Map<String, Value>) -> bool {
         .all(|keyword| is_validation_only_keyword(keyword))
 }
 
-/// Enum-only schemas can only correct strings through case matching.
+/// Enum schemas with only validation or annotation siblings can only
+/// correct strings through case matching.
 fn enum_only(keywords: &serde_json::Map<String, Value>) -> bool {
     keywords.contains_key("enum")
         && keywords
             .keys()
-            .all(|key| key == "enum" || is_annotation(key))
+            .all(|key| key == "enum" || is_validation_only_keyword(key))
 }
 
 /// Once a string is accepted by an explicitly string-typed enum, only
