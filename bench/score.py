@@ -150,12 +150,17 @@ def timing_summary(path, cases, rust_lock=None, *, input_bytes=None):
         raise ValueError(f"{path}: cannot score timings for an empty corpus")
     if type(reps) is not int or reps < 1:
         raise ValueError(f"{path}: reps must be a positive integer")
+    if not isinstance(samples, list):
+        raise ValueError(f"{path}: samples_ns must be an array")
     expected = len(cases) * reps
     if len(samples) != expected:
         raise ValueError(
             f"{path}: expected {expected} timing samples ({len(cases)} cases x {reps} reps), "
             f"got {len(samples)}"
         )
+    for i, sample in enumerate(samples):
+        if type(sample) is not int or sample < 0:
+            raise ValueError(f"{path}: samples_ns[{i}] must be a nonnegative integer")
     measured_bytes = t["bytes_per_pass"]
     if type(measured_bytes) is not int or measured_bytes < 0:
         raise ValueError(f"{path}: bytes_per_pass must be a nonnegative integer")
@@ -164,6 +169,8 @@ def timing_summary(path, cases, rust_lock=None, *, input_bytes=None):
                          f"the selected corpus has {input_bytes} UTF-8 bytes")
     ns = sorted(samples)
     total = sum(ns)
+    if total == 0:
+        raise ValueError(f"{path}: total measured time must be positive")
     versions = t["versions"]
     if t["language"] == "rust":
         versions = rust_versions(versions, rust_lock or path.with_name("rust.Cargo.lock"))
