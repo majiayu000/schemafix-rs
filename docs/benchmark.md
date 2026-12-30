@@ -10,7 +10,7 @@
 bench/run.sh current 5
 ```
 
-固定种子生成的新语料 SHA-1 为 `f4291b72427449328ffc2ad56caed8b4438d299e`。脚本会重新生成工作目录中的 `bench/data/corpus.jsonl`，不要把新语料与历史工具输出交叉打分。
+固定种子生成的新语料 SHA-1 为 `f4291b72427449328ffc2ad56caed8b4438d299e`。每个新标签把本轮使用的语料保存在 `bench/results/<label>/inputs/corpus.jsonl`，不会改写历史 `bench/data/corpus.jsonl`。重算新标签时，裁判默认读取标签快照；显式传入不同的 `--corpus` 会报错。已有测量但没有快照的旧标签，请用同期语料重算，重新测量则使用新标签。
 
 这条命令依次做：`uv sync`（Python 依赖）、`npm ci`（Node 依赖，装在 `bench/node/` 本地）、`cargo build --release`（`bench/rust`），用固定种子生成语料，在同一份语料上跑全部 10 个工具配置，最后用同一个裁判打分。第二个参数是重复轮数。
 

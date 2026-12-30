@@ -5,6 +5,7 @@ validator (Python jsonschema, Draft 2020-12) and summarise timings.
 """
 
 import argparse
+import filecmp
 import json
 import statistics
 import tomllib
@@ -191,11 +192,18 @@ def timing_summary(path, cases, rust_lock=None, *, input_bytes=None):
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--results", type=Path, required=True)
-    parser.add_argument("--corpus", type=Path, default=BENCH / "data" / "corpus.jsonl")
+    parser.add_argument("--corpus", type=Path, help="measured corpus (default: label snapshot, then bench/data/corpus.jsonl)")
     parser.add_argument("--rust-lock", type=Path, help="Cargo.lock from the measured Rust build (default: <results>/rust.Cargo.lock)")
     args = parser.parse_args()
 
-    cases = [load_value(line) for line in args.corpus.open()]
+    snapshot = args.results / "inputs" / "corpus.jsonl"
+    if snapshot.is_file():
+        if args.corpus is not None and not filecmp.cmp(args.corpus, snapshot, shallow=False):
+            parser.error("--corpus differs from the input recorded for this result label")
+        corpus = snapshot
+    else:
+        corpus = args.corpus or BENCH / "data" / "corpus.jsonl"
+    cases = [load_value(line) for line in corpus.open()]
     schemas = {p.stem: load_value(p.read_text()) for p in (BENCH / "schemas").glob("*.json")}
     validators = {k: Referee(v) for k, v in schemas.items()}
 
