@@ -42,6 +42,39 @@ pub(super) fn correct_scalar_child(
     declared: Option<&Value>,
     path: impl FnOnce() -> JsonPointer,
 ) -> bool {
+    if let Some(names) = declared.and_then(Value::as_array) {
+        // Scalar-only unions need no container traversal. Borrow the names
+        // on the stack and move the child path only when a conversion occurs.
+        if names.len() > 5 || value.is_array() {
+            return false;
+        }
+        let mut types = [""; 5];
+        for (slot, name) in types.iter_mut().zip(names) {
+            let Some(name @ ("string" | "null" | "boolean" | "integer" | "number")) = name.as_str()
+            else {
+                return false;
+            };
+            *slot = name;
+        }
+        let types = &types[..names.len()];
+        let correction = if let Some(text) = integer_text(value, types) {
+            Some((FixKind::NumberToString, Value::String(text)))
+        } else if types.contains(&"string") || types.is_empty() {
+            None
+        } else {
+            value.as_str().and_then(|text| convert(text, types))
+        };
+        if let Some((kind, converted)) = correction {
+            let before = std::mem::replace(value, converted.clone());
+            c.record(Fix {
+                path: path(),
+                kind,
+                before: Some(before),
+                after: Some(converted),
+            });
+        }
+        return true;
+    }
     if declared.and_then(Value::as_str) == Some("string")
         && let Some(text) = integer_text(value, &["string"])
     {
