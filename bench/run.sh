@@ -13,7 +13,7 @@ SEED=20261126
 PER_SCHEMA=30
 BENCH="$(cd "$(dirname "$0")" && pwd)"
 OUT="$BENCH/results/$LABEL"
-CORPUS="$BENCH/data/corpus.jsonl"
+CORPUS="$OUT/inputs/corpus.jsonl"
 SCHEMAS="$BENCH/schemas"
 mkdir -p "$OUT"
 # Never attach today's dependency versions to timing files from an older build.
@@ -33,12 +33,32 @@ else
   cp "$LOCK" "$SNAPSHOT"
 fi
 
+# Don't assign today's corpus to measurements that predate snapshots.
+if [[ ! -f "$CORPUS" ]]; then
+  for result in "$OUT"/*.jsonl "$OUT"/*.timing.json; do
+    [[ -e "$result" ]] || continue
+    printf 'bench/run.sh: existing results have no recorded corpus; use a new label\n' >&2
+    exit 2
+  done
+fi
+
 (cd "$BENCH/python" && uv sync -q)
 (cd "$BENCH/node" && npm ci --silent)
 (cd "$BENCH/rust" && cargo build --release --locked -q)
 
+mkdir -p "$OUT/inputs"
+GENERATED="$(mktemp "$OUT/inputs/.corpus.XXXXXX")"
+trap 'rm -f "$GENERATED"' EXIT
 (cd "$BENCH/corpus" && uv run --project "$BENCH/python" python gen.py \
-  --seed "$SEED" --per-schema "$PER_SCHEMA" --out "$CORPUS")
+  --seed "$SEED" --per-schema "$PER_SCHEMA" --out "$GENERATED")
+if [[ -f "$CORPUS" ]]; then
+  if ! cmp -s "$GENERATED" "$CORPUS"; then
+    printf 'bench/run.sh: corpus differs from this label; use a new label\n' >&2
+    exit 2
+  fi
+else
+  mv "$GENERATED" "$CORPUS"
+fi
 
 for tool in schemafix jsonrepair_jsonschema rstructor_mock rstructor_decode; do
   echo "== $tool"
