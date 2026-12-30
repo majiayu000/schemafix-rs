@@ -106,11 +106,19 @@ fn correct_branches<'a>(
         // schemas cannot correct it, nor can leaf schemas whose type already
         // matches. Enum-only schemas can be checked before
         // cloning the value, since a unique case match is their only change.
+        // Objects cannot be coerced into a scalar-only leaf; only array
+        // wrapping or object-driving keywords could alter these values.
         if branch == &Value::Bool(false)
             || branch.as_object().is_some_and(|keywords| {
                 validation_only_branch(keywords)
-                    || super::leaf_type(keywords)
-                        .is_some_and(|declared| super::matches_leaf_type(declared, value))
+                    || super::leaf_type(keywords).is_some_and(|declared| {
+                        super::matches_leaf_type(declared, value)
+                            || (value.is_object()
+                                && matches!(
+                                    declared.as_str(),
+                                    Some("null" | "boolean" | "integer" | "number" | "string")
+                                ))
+                    })
             })
         {
             continue;
