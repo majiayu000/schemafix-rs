@@ -201,6 +201,31 @@ class ScoreSubsetTests(unittest.TestCase):
                 self.assertIn(f"expected 4 timing samples (2 cases x 2 reps), got {count}", run.stderr)
                 self.assertIsNone(summary)
 
+    def test_timing_requires_elapsed_nanoseconds(self):
+        rows = [("value", WEATHER), ("reject", None)]
+        invalid = "samples_ns[1] must be a nonnegative integer"
+        for samples, message in (
+            ({"a": 1, "b": 2}, "samples_ns must be an array"),
+            ([1100, -100], invalid),
+            ([1000, True], invalid),
+            ([1000, 0.5], invalid),
+            ([1000, "5"], invalid),
+            ([1000, float("nan")], invalid),
+            ([1000, float("inf")], invalid),
+            ([0, 0], "total measured time must be positive"),
+        ):
+            with self.subTest(samples=samples):
+                run, summary = self.run_score(rows, samples=samples)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(message, run.stderr)
+                self.assertIsNone(summary)
+
+        # A single zero-duration call is possible at the timer's resolution.
+        run, summary = self.run_score(rows, samples=[0, 1000])
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(summary["timing"]["ops_per_sec"], 2_000_000)
+        self.assertEqual(summary["timing"]["by_group"]["syntax"]["p50_us"], 0)
+
     def test_timing_requires_nonempty_workload(self):
         for rows, reps, error in (
             ([], 1, "empty corpus"),
