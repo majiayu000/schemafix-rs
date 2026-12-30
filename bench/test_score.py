@@ -97,6 +97,19 @@ class ScoreSubsetTests(unittest.TestCase):
             })
             self.assertEqual(summary["totals"]["passed"], 3)
 
+    def test_bare_nonfinite_constants_are_not_json_outputs(self):
+        for token in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(token=token):
+                run, summary = self.run_score([("value", {**WEATHER, "days": float(token)})])
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(f"invalid JSON numeric constant: {token}", run.stderr)
+                self.assertIsNone(summary)
+
+        # These spellings remain valid inside a JSON string.
+        run, summary = self.run_score([("value", {**WEATHER, "location": "Infinity"})])
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(summary["totals"]["passed"], 1)
+
     def test_result_ids_match_the_corpus_once(self):
         rows = [("value", WEATHER), ("reject", None)]
         for case_ids, outputs, error in (
