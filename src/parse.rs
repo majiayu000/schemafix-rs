@@ -64,12 +64,12 @@ fn text_fix(kind: FixKind, before: &str, after: impl Into<String>) -> Fix {
 /// another document. Let the repair library interpret its escapes.
 fn quoted_document(raw: &str) -> Option<&str> {
     let mut text = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim();
-    while let Some(end) = comment_end(text, 0) {
+    while let Some(end) = comment_end(text) {
         text = text[end..].trim_start();
     }
     let span = quoted_token(text)?;
     let mut rest = text[span.len()..].trim_start();
-    while let Some(end) = comment_end(rest, 0) {
+    while let Some(end) = comment_end(rest) {
         rest = rest[end..].trim_start();
     }
     rest.is_empty().then_some(span)
@@ -103,7 +103,7 @@ fn tilde_fence(raw: &str) -> Option<(&str, Option<Value>)> {
     }
     let mut rest = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     // Tildes in a leading comment can be a sample rather than the result.
-    while let Some(end) = comment_end(rest.trim_start(), 0) {
+    while let Some(end) = comment_end(rest.trim_start()) {
         rest = &rest.trim_start()[end..];
     }
     // A line-oriented fence inside a trailing comment belongs to the
@@ -168,7 +168,7 @@ fn embedded_json(raw: &str) -> Option<(&str, Option<Value>)> {
     // A leading comment can contain sample JSON. Ignore consecutive
     // prefix comments before choosing the first *actual* document.
     let mut content = document;
-    while let Some(end) = comment_end(content, 0) {
+    while let Some(end) = comment_end(content) {
         content = content[end..].trim_start();
     }
     if content != document
@@ -278,13 +278,13 @@ fn scalar_with_trailing_comments(content: &str) -> Option<(&str, Value)> {
     let (span, rest) = content.split_at(values.byte_offset());
     let mut rest = rest.trim_start();
     // Require at least one comment rather than changing ordinary extraction.
-    let mut end = comment_end(rest, 0)?;
+    let mut end = comment_end(rest)?;
     loop {
         rest = rest[end..].trim_start();
         if rest.is_empty() {
             return Some((span, value));
         }
-        end = comment_end(rest, 0)?;
+        end = comment_end(rest)?;
     }
 }
 
@@ -385,6 +385,7 @@ fn bracket_span(text: &str, start: usize) -> &str {
     let (mut depth, mut quote, mut escaped) = (0usize, 0, false);
     let mut token = 0;
     let mut skip_to = 0;
+    let mut value_comment_end = None;
     let mut single_quote_end = None;
     let mut closed_quoted_token = false;
     let mut key_colon_end = None;
@@ -430,11 +431,16 @@ fn bracket_span(text: &str, start: usize) -> &str {
                 // A colon after an object key starts a value, unlike
                 // the colon in an unquoted URL. Adjacent line comments
                 // here must not expose their brackets to extraction.
-                comment_end(&rest[index..], 0).map(|end| index + end)
+                comment_end(&rest[index..]).map(|end| index + end)
             } else {
-                comment_end(rest, index)
+                inline_comment_end(rest, index, value_comment_end)
             }
         {
+            // Leading comments can separate a scalar from its delimiter.
+            // Remember them only at the start of an array item or member value.
+            if !expecting_key && (matches!(token, b'[' | b',') || key_colon_end.is_some()) {
+                value_comment_end = Some(end);
+            }
             skip_to = end;
             continue;
         }
@@ -507,7 +513,7 @@ fn comment_before_key_colon(text: &str, key_start: usize, index: usize) -> bool 
         return false;
     }
     let mut rest = tail;
-    while let Some(end) = comment_end(rest, 0) {
+    while let Some(end) = comment_end(rest) {
         rest = rest[end..].trim_start();
     }
     rest.starts_with(':')
@@ -515,7 +521,7 @@ fn comment_before_key_colon(text: &str, key_start: usize, index: usize) -> bool 
 
 /// Skip standalone comments that the syntax repairer will strip. In
 /// particular, the slashes in an unquoted URL are not a comment.
-fn comment_end(text: &str, index: usize) -> Option<usize> {
+fn inline_comment_end(text: &str, index: usize, value_comment_end: Option<usize>) -> Option<usize> {
     if index > 0 {
         let prev = text.as_bytes()[index - 1];
         // A block comment can start directly after an object member's colon.
@@ -528,16 +534,19 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
             && !((text[index..].starts_with("/*")
                 || text[index..].starts_with("//")
                 || text[index..].starts_with('#'))
-                && scalar_before(text, index))
+                && scalar_before(text, index, value_comment_end))
         {
             return None;
         }
     }
-    let tail = &text[index..];
+    comment_end(&text[index..]).map(|end| index + end)
+}
+
+fn comment_end(tail: &str) -> Option<usize> {
     if let Some(body) = tail.strip_prefix("/*") {
-        Some(body.find("*/").map_or(text.len(), |n| index + n + 4))
+        Some(body.find("*/").map_or(tail.len(), |n| n + 4))
     } else if tail.starts_with("//") || tail.starts_with('#') {
-        Some(tail.find(['\r', '\n']).map_or(text.len(), |n| index + n))
+        Some(tail.find(['\r', '\n']).unwrap_or(tail.len()))
     } else {
         None
     }
@@ -546,17 +555,21 @@ fn comment_end(text: &str, index: usize) -> Option<usize> {
 /// A complete unquoted JSON scalar can also directly precede a comment.
 /// Require an array/object value boundary, not a suffix of an unquoted word
 /// or URL, so ordinary slash- or hash-containing data retains its existing treatment.
-fn scalar_before(text: &str, index: usize) -> bool {
+fn scalar_before(text: &str, index: usize, value_comment_end: Option<usize>) -> bool {
     let prefix = &text[..index];
     let start = prefix
         .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '+' | '.')))
         .map_or(0, |end| {
             end + prefix[end..].chars().next().unwrap().len_utf8()
         });
-    let Some(boundary) = prefix[..start].trim_end().chars().last() else {
+    let left = prefix[..start].trim_end();
+    let Some(boundary) = left.chars().last() else {
         return false;
     };
-    matches!(boundary, '[' | ':' | ',')
+    // Only whitespace may separate a recognized leading comment from
+    // this token. Trimming can also remove spaces inside a line comment.
+    let after_comment = value_comment_end.is_some_and(|end| left.len() <= end && end <= start);
+    (matches!(boundary, '[' | ':' | ',') || after_comment)
         && match serde_json::from_str::<Value>(&prefix[start..]) {
             Ok(Value::Null | Value::Bool(_)) => true,
             // The repairer's number scanner accepts adjacent slash comments,
