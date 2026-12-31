@@ -273,12 +273,20 @@ fn matches_leaf_type(declared: &Value, value: &Value) -> bool {
     }
 }
 
-// Assertion keywords are checked by the validator, never by the corrector.
+// These keywords cannot drive corrections on their own. Keep items,
+// properties and additionalProperties on the normal path: they can still
+// drive corrections alongside prefixItems or patternProperties.
 fn is_validation_only_keyword(keyword: &str) -> bool {
     matches!(
         keyword,
         "const"
             | "not"
+            | "if"
+            | "then"
+            | "else"
+            | "prefixItems"
+            | "patternProperties"
+            | "dependentSchemas"
             | "format"
             | "pattern"
             | "minLength"

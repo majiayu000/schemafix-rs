@@ -90,3 +90,90 @@ fn assertion_only_properties_skip_unused_correction_paths() {
     eprintln!("assertion-only property allocations: {actual}; empty control: {baseline}");
     assert_eq!(actual, baseline);
 }
+
+#[test]
+fn validation_only_subschemas_skip_child_paths_but_still_validate() {
+    let schema = |child| json!({"properties":{"rows":{"items":child},"count":{"type":"integer"}}});
+    let plain = Fixer::new(&schema(json!({}))).unwrap();
+    let mut counts = Vec::new();
+    for (child, valid, invalid) in [
+        (
+            json!({"if":{"type":"string"},"then":{"minLength":2},"else":{"minimum":1}}),
+            json!("ok"),
+            json!("x"),
+        ),
+        (
+            json!({"prefixItems":[{"type":"integer"}]}),
+            json!([7]),
+            json!(["7"]),
+        ),
+        (
+            json!({"dependentSchemas":{"a":{"required":["b"]}}}),
+            json!({"a":1,"b":2}),
+            json!({"a":1}),
+        ),
+        (
+            json!({"patternProperties":{"^n":{"type":"integer"}}}),
+            json!({"n":1}),
+            json!({"n":"1"}),
+        ),
+    ] {
+        let constrained = Fixer::new(&schema(child.clone())).unwrap();
+        let input = json!({"rows":vec![valid;1024], "count":"7"}).to_string();
+        let (before, baseline) = measured(&plain, &input);
+        let (after, actual) = measured(&constrained, &input);
+        assert!(matches!(after, Outcome::Fixed { .. }));
+        assert_eq!(after.value(), before.value());
+        assert_eq!(after.fixes(), before.fixes());
+        assert_eq!(after.fixes().len(), 1);
+        let bad = json!({"rows":[invalid],"count":"7"});
+        let out = constrained.fix(&bad.to_string());
+        assert!(matches!(out, Outcome::Invalid { .. }));
+        assert_eq!(out.value().unwrap()["rows"], bad["rows"]);
+        assert_eq!(out.fixes().len(), 1);
+        eprintln!("{child}: {actual} vs {baseline}");
+        counts.push((actual, baseline));
+    }
+    assert!(
+        counts.iter().all(|(actual, baseline)| actual == baseline),
+        "{counts:?}"
+    );
+}
+
+#[test]
+fn validation_only_siblings_do_not_suppress_corrections() {
+    let fixer = Fixer::new(&json!({"items":{
+        "prefixItems":[{"type":"string"}],"items":{"type":"integer"}
+    }}))
+    .unwrap();
+    let out = fixer.fix(r#"[["07","7"]]"#);
+    assert_eq!(out.value(), Some(&json!([["07", 7]])));
+    assert_eq!(out.fixes()[0].path.as_str(), "/0/1");
+
+    let fixer = Fixer::new(&json!({"properties":{"row":{
+        "patternProperties":{"^raw":{"type":"string"}},
+        "properties":{"n":{"type":"integer"}}
+    }}}))
+    .unwrap();
+    let out = fixer.fix(r#"{"row":{"raw":"07","n":"7"}}"#);
+    assert_eq!(out.value(), Some(&json!({"row":{"raw":"07","n":7}})));
+    assert_eq!(out.fixes()[0].path.as_str(), "/row/n");
+}
+
+#[test]
+fn conditional_branches_still_constrain_selection() {
+    for keyword in ["anyOf", "oneOf"] {
+        let fixer = Fixer::new(&json!({(keyword):[
+            {"if":{"type":"string"}, "then":{"const":"KEEP"}, "else":false},
+            {"type":"integer","if":{"type":"integer"},"then":{"minimum":3}}
+        ]}))
+        .unwrap();
+        assert!(matches!(fixer.fix(r#""KEEP""#), Outcome::Valid { .. }));
+        let good = fixer.fix(r#""7""#);
+        assert!(matches!(good, Outcome::Fixed { .. }));
+        assert_eq!(good.value(), Some(&json!(7)));
+        let bad = fixer.fix(r#""1""#);
+        assert!(matches!(bad, Outcome::Invalid { .. }));
+        assert!(bad.fixes().is_empty());
+    }
+}
