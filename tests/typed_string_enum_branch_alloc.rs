@@ -125,3 +125,27 @@ fn typed_string_enum_trial_preserves_assertions_and_non_string_coercion() {
     assert_eq!(out.value(), Some(&json!("up")));
     assert!(out.fixes().is_empty());
 }
+
+#[test]
+fn nullable_enum_trials_avoid_cloning_unmatched_strings() {
+    let payload = "x".repeat(PAYLOAD_BYTES);
+    let input = json!(payload).to_string();
+    for keyword in ["anyOf", "oneOf"] {
+        let run = |ty| {
+            let fixer = Fixer::new(&json!({(keyword):[
+                {"type":ty,"enum":["other",null]},
+                {"type":ty,"enum":[payload.to_uppercase()],"maxLength":1},
+                {"type":ty,"enum":[payload.to_uppercase()]}
+            ]}))
+            .unwrap();
+            measured(&fixer, &input)
+        };
+        let (expected, baseline) = run(json!("string"));
+        let (out, actual) = run(json!(["string", "null"]));
+        assert_eq!(out, expected);
+        assert!(matches!(out, Outcome::Fixed { .. }));
+        assert_eq!(out.fixes()[0].kind, FixKind::EnumCase);
+        eprintln!("{keyword} nullable payload allocations: {actual}; string control: {baseline}");
+        assert_eq!(actual, baseline);
+    }
+}

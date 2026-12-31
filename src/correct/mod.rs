@@ -243,11 +243,16 @@ fn enum_only(keywords: &serde_json::Map<String, Value>) -> bool {
             .all(|key| key == "enum" || is_validation_only_keyword(key))
 }
 
-/// Once a string is accepted by an explicitly string-typed enum, only
-/// case matching can correct it. Other value types still need coercion.
+/// A type union containing string also leaves input strings intact: it
+/// cannot parse, coerce or wrap them. Only enum case matching remains
+/// when all other siblings are validation-only or annotations.
 fn typed_string_enum(keywords: &serde_json::Map<String, Value>) -> bool {
-    keywords.get("type").and_then(Value::as_str) == Some("string")
-        && keywords.contains_key("enum")
+    keywords.contains_key("enum")
+        && match keywords.get("type") {
+            Some(Value::String(name)) => name == "string",
+            Some(Value::Array(names)) => names.iter().any(|name| name == "string"),
+            _ => false,
+        }
         && keywords
             .keys()
             .all(|key| key == "type" || key == "enum" || is_validation_only_keyword(key))

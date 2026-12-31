@@ -90,3 +90,48 @@ fn typed_enum_keeps_case_unwrap_number_and_validation() {
         ]
     );
 }
+
+#[test]
+fn nullable_enum_skips_paths_for_matching_strings() {
+    let raw = json!({
+        "rows": vec![json!({"mode":"ON","extra":"OFF","n":"2"}); 1024],
+        "modes": vec!["ON"; 1024],
+    })
+    .to_string();
+    let run = |ty| {
+        let mode = json!({"type":ty,"enum":["ON","OFF",null],"minLength":2});
+        let fixer = Fixer::new(&json!({"properties":{
+            "rows":{"items":{"properties":{"mode":mode,"n":{"type":"integer"}},
+                "additionalProperties":mode}},
+            "modes":{"items":mode}
+        }}))
+        .unwrap();
+        measured(&fixer, &raw)
+    };
+    let (control, baseline) = run(json!("string"));
+    let (out, actual) = run(json!(["null", "string"]));
+    assert_eq!(out, control);
+    assert!(matches!(out, Outcome::Fixed { .. }));
+    assert_eq!(out.fixes().len(), 1024);
+    eprintln!("nullable enum allocations: {actual}; string control: {baseline}");
+    assert_eq!(actual, baseline);
+}
+
+#[test]
+fn string_unions_keep_non_string_and_nested_corrections() {
+    let fixer = Fixer::new(&json!({"items":{
+        "type":["string","null","array"],"enum":["ON",null,[7]],
+        "items":{"type":"integer"}
+    }}))
+    .unwrap();
+    let out = fixer.fix(r#"["on",null,["7"]]"#);
+    assert!(matches!(out, Outcome::Fixed { .. }));
+    assert_eq!(out.value(), Some(&json!(["ON", null, [7]])));
+    let scalar = Fixer::new(&json!({"items":{
+        "type":["string","null"],"enum":["ON","7",null]
+    }}))
+    .unwrap();
+    let out = scalar.fix(r#"[null,7,["on"]]"#);
+    assert!(matches!(out, Outcome::Fixed { .. }));
+    assert_eq!(out.value(), Some(&json!([null, "7", "ON"])));
+}
