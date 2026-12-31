@@ -257,6 +257,19 @@ fn after_source_link(text: &str) -> Option<&str> {
             b'(' => depth += 1,
             b')' if depth == 0 => return (i > 0).then(|| &url[i + 1..]),
             b')' => depth -= 1,
+            // A quoted, single-line Markdown title can itself contain
+            // brackets or parentheses. Require the complete link before
+            // treating its label as a citation rather than a JSON array.
+            b' ' | b'\t' if i > 0 && depth == 0 => {
+                let rest = url[i..].trim_start_matches([' ', '\t']);
+                let title = quoted_token(rest)?;
+                if title.contains(['\r', '\n']) {
+                    return None;
+                }
+                return rest[title.len()..]
+                    .trim_start_matches([' ', '\t'])
+                    .strip_prefix(')');
+            }
             _ if byte.is_ascii_whitespace() => return None,
             _ => {}
         }
