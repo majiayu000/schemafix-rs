@@ -1,0 +1,32 @@
+name: Rust benchmark harness checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'bench/rust/**'
+      - 'bench/schemas/**'
+      - Cargo.toml
+      - 'src/**'
+      - '.github/workflows/benchmark-rust.yml'
+  pull_request:
+    paths:
+      - 'bench/rust/**'
+      - 'bench/schemas/**'
+      - Cargo.toml
+      - 'src/**'
+      - '.github/workflows/benchmark-rust.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test the separate benchmark workspace
+        run: cargo test --manifest-path bench/rust/Cargo.toml --locked

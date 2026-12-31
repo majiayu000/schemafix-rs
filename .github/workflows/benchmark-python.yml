@@ -1,0 +1,30 @@
+name: Python benchmark harness checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'bench/python/**'
+      - '.github/workflows/benchmark-python.yml'
+  pull_request:
+    paths:
+      - 'bench/python/**'
+      - '.github/workflows/benchmark-python.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run the locked Python harness regressions
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv"
+          "$RUNNER_TEMP/uv/bin/python" -m pip install 'uv==0.13.15'
+          "$RUNNER_TEMP/uv/bin/uv" run --locked --project bench/python --python 3.14 \
+            python -m unittest discover -s bench/python -p 'test_*.py' -v

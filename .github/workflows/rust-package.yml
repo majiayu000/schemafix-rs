@@ -35,5 +35,10 @@ jobs:
         run: cargo test --locked
       - name: Test the typed API and all features
         run: cargo test --locked --all-features
+      # --all-features enables only features declared by this package.
+      - name: Test downstream arbitrary-precision numeric behavior
+        run: |
+          cargo test --locked --features serde_json/arbitrary_precision --test scalar does_not_round_near_whole_decimal_for_integer -- --exact
+          cargo test --locked --features serde_json/arbitrary_precision --test emitted_integer_decimal --test arbitrary_precision_spelling_alloc --test precision_capability_alloc
       - name: Lint all targets
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
