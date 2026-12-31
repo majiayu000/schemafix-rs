@@ -1,6 +1,7 @@
 //! `oneOf` / `anyOf`: keep a value that already matches a branch, otherwise
 //! take the first branch whose corrected value validates.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -282,11 +283,15 @@ fn standalone_in(
     } else {
         refs::resolved(root, branch, draft)
     };
-    let mut schema = resolved.clone();
-    if let (Some(object), Some(root_object)) = (schema.as_object_mut(), root.as_object()) {
+    // The validator borrows its input during compilation. Only copy the
+    // branch when a missing dialect or definitions map must be inserted.
+    let mut schema = Cow::Borrowed(resolved);
+    if resolved.is_object() {
         for key in ["$schema", "$defs", "definitions"] {
-            if let Some(shared) = root_object.get(key) {
-                object.entry(key).or_insert_with(|| shared.clone());
+            if let Some(shared) = root.get(key)
+                && resolved.get(key).is_none()
+            {
+                schema.to_mut()[key] = shared.clone();
             }
         }
     }
