@@ -49,11 +49,13 @@ BAML 的能力只来自它官方博客的说法，**全部未核实**，下表�
 | 完整 JSON Schema 校验 | 有（jsonschema crate） | 无（serde 类型 + 自定义 `validate`） | 有（依赖 Python jsonschema） | 无（pydantic 模型，不是 JSON Schema） | 有 | 各自源码 |
 | 结构化修复记录 | 有（`Fix{path, kind, before, after}`） | 无 | 部分（`logging=True` 给出文字和路径，没有前后值） | 无 | 无 | 手工命令 1 的输出 |
 | 能回喂给 LLM 的错误文本 | 有（`retry_hint()`，列出全部错误和 JSON Pointer） | 有（内部用于重试） | 部分（一条 ValueError 消息） | 有（重试循环内部的 reask） | 部分（`errors` 数组，要自己渲染） | rstructor `backend/messages.rs:164`（ValidationFailureContext）；instructor `v2/core/handler.py:44` |
-| 有歧义时保持原值 | 有（trap 类错误修复 0 条） | 有（不纠正） | 部分（standard 错 30 条；salvage 错 164 条） | 部分（错 30 条） | 部分（错 60 条） | 实测 wrong_fix |
+| 应拒绝的 390 条合成样本中，未产出合法值的条数 | 390/390 | mock、decode 均为 390/390 | standard 360/390；salvage 286/390；无 schema + jsonschema 390/390 | 360/390 | coerce 360/390；不纠正 390/390 | [归档结果](../bench/results/after/summary.json)中 5 个期望拒绝的 trap 类别；precision_int 期望有值，不计入 |
 | 类型化解析 | 有（feature `schemars`） | 有 | 部分（可以传 pydantic 模型当 schema，返回的是 dict） | 有 | 无 | 各自文档和源码 |
 | CLI | 有（退出码 0/1/2/3） | 无 | 有（`json_repair --schema`） | 不适用 | 未核实 | `uv run json_repair --help` |
 | 流式增量修复 | 无（spec 本期不做） | 定位外（有流式对象，属于 LLM 调用侧） | 有（`stream_stable`） | 定位外 | 有（`jsonrepair/stream`，只修语法） | `json_repair.py:44`；`node_modules/jsonrepair/package.json` 的 exports |
 | 输入大小上限 | 有（`max_input_bytes`） | 未核实 | 未核实 | 有（提取时 1 MiB 上限） | 未核实 | `instructor/v2/core/json.py:9` |
+
+这里的“未产出合法值”按[裁判](../bench/score.py)口径统计：没有输出值和输出不符合 schema 都算正确拒绝。这个数字不能证明工具保留了原始输入；全语料的 `wrong_fix` 还包括期望有值却被修成另一个合法值的样本。
 
 ## 3. 定位外（列出来，不算作要超越的项）
 
