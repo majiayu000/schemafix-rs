@@ -293,22 +293,25 @@ fn fence_body(fenced: &str) -> (&str, Option<Value>, Option<&str>) {
     let (marker, after_open) = fenced.split_at(width);
     // Skip the info string (e.g. `json`) up to the end of the fence line.
     let endings = ['\r', '\n'];
-    let body = if let Some((first, rest)) = after_open.split_once(endings) {
-        // An inline wrapper can be followed by prose on later lines.
-        // Only keep the first line if it contains a complete JSON value
-        // immediately followed by the matching closing marker.
-        if first.contains(marker) {
-            if let Some((span, value)) = strict_fenced_value(first, marker, false) {
-                return (span, Some(value), None);
-            }
-            if let Some(span) = repairable_fenced_value(first, marker) {
-                return (span, None, None);
-            }
+    let lines = after_open.split_once(endings);
+    let first = lines.map_or(after_open, |(first, _)| first);
+    // Models also put the language label and value on the same line.
+    // Only consume the label for a complete inline wrapper. Otherwise
+    // retain the original info string and multiline/inline fallback.
+    let labeled = first
+        .strip_prefix("json")
+        .filter(|rest| rest.starts_with([' ', '\t']))
+        .map(|rest| rest.trim_start_matches([' ', '\t']));
+    if (lines.is_some() || labeled.is_some()) && first.contains(marker) {
+        let inline = labeled.unwrap_or(first);
+        if let Some((span, value)) = strict_fenced_value(inline, marker, false) {
+            return (span, Some(value), None);
         }
-        rest
-    } else {
-        after_open
-    };
+        if let Some(span) = repairable_fenced_value(inline, marker) {
+            return (span, None, None);
+        }
+    }
+    let body = lines.map_or(after_open, |(_, rest)| rest);
     // Prefer a Markdown closing fence on its own line. An inline run of
     // backticks may belong to a JSON string rather than close the wrapper.
     let mut end = 0;
