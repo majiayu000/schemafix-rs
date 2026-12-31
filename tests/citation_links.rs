@@ -64,3 +64,45 @@ fn a_link_does_not_hide_a_later_document_or_its_comments() {
         assert_eq!(value, expected, "{raw:?}");
     }
 }
+
+#[test]
+fn quoted_link_titles_do_not_replace_the_answer_with_a_citation_number() {
+    let schema = json!({"type":"array", "items":{"type":"integer"}});
+    for link in [
+        r#"[1](https://example.invalid/doc "Table [3]")"#,
+        r#"[1](http://example.invalid/a(b) '参考 (版)')"#,
+        r#"[1](https://example.invalid/doc "page \"4\" ) [5]"  )"#,
+        "[1](https://example.invalid/doc\t'appendix')",
+    ] {
+        for answer in [
+            "[7,8] then [9]",
+            "```json\n[7,8]\n```",
+            "~~~json\n[7,8]\n~~~",
+        ] {
+            let raw = format!("See {link}:\n{answer}");
+            let out = run(&schema, &raw);
+            assert_eq!(out.value(), Some(&json!([7, 8])), "{raw}");
+            assert_eq!(out.fixes().len(), 1);
+            let fix = &out.fixes()[0];
+            assert_eq!(fix.kind, FixKind::ExtractJson);
+            assert_eq!(fix.before, Some(json!(raw)));
+            assert_eq!(fix.after, Some(json!("[7,8]")));
+        }
+    }
+}
+
+#[test]
+fn incomplete_links_and_standalone_citations_keep_the_first_array() {
+    for raw in [
+        r#"[1](https://example.invalid/doc "title")"#,
+        r#"[1](https://example.invalid/doc "title" [7,8]"#,
+        r#"[1](https://example.invalid/doc "title) [7,8]"#,
+        r#"[1](https://example.invalid/doc "title" extra) [7,8]"#,
+        r#"[1](https://example.invalid/a(b "title") [7,8]"#,
+        r#"[1](https:// "title") [7,8]"#,
+        "[1](https://example.invalid/doc 'line\nbreak') [7,8]",
+    ] {
+        let out = run(&json!({}), raw);
+        assert_eq!(out.value(), Some(&json!([1])), "{raw}");
+    }
+}
