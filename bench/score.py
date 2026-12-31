@@ -67,6 +67,23 @@ def percentile(sorted_ns, q):
     return sorted_ns[min(len(sorted_ns) - 1, int(q * len(sorted_ns)))]
 
 
+def validate_oracles(cases, validators):
+    """Validate the selected corpus once, independently of any tool output."""
+    for case in cases:
+        case_id = case["id"]
+        schema = case.get("schema")
+        if not isinstance(schema, str) or schema not in validators:
+            raise ValueError(f"case {case_id!r}: unknown benchmark schema {schema!r}")
+        expect = case.get("expect")
+        if expect not in ("value", "reject"):
+            raise ValueError(f"case {case_id!r}: expect must be 'value' or 'reject', got {expect!r}")
+        if expect == "value":
+            if "expected" not in case or not validators[schema].is_valid(case["expected"]):
+                raise ValueError(f"case {case_id!r}: expected value must satisfy schema {schema!r}")
+        elif case.get("expected") is not None:
+            raise ValueError(f"case {case_id!r}: reject cases cannot specify an expected value")
+
+
 def score_tool(path, cases, validators):
     expected_ids = {case["id"] for case in cases}
     if len(expected_ids) != len(cases):
@@ -207,6 +224,7 @@ def main() -> None:
     schemas = {p.stem: load_value(p.read_text()) for p in (BENCH / "schemas").glob("*.json")}
     validators = {k: Referee(v) for k, v in schemas.items()}
 
+    validate_oracles(cases, validators)
     input_bytes = corpus_bytes(cases)
     summary = {}
     for path in result_paths(args.results):
