@@ -115,6 +115,7 @@ fn correct_branches<'a>(
                 validation_only_branch(keywords)
                     || super::leaf_type(keywords).is_some_and(|declared| {
                         super::matches_leaf_type(declared, value)
+                            || is_nonconvertible_flag_text(declared, value)
                             || value.as_array().is_some_and(|items| items.len() != 1)
                             || (value.is_object()
                                 && matches!(
@@ -200,6 +201,22 @@ fn correct_branches<'a>(
             }
         }
         return;
+    }
+}
+
+/// A long string cannot equal any of the scalar spellings "true",
+/// "false" or "null" accepted by the corrector. Avoid copying its entire
+/// payload when a leaf accepts only booleans and/or null.
+fn is_nonconvertible_flag_text(declared: &Value, value: &Value) -> bool {
+    if !value.as_str().is_some_and(|text| text.len() > 5) {
+        return false;
+    }
+    match declared {
+        Value::String(name) => matches!(name.as_str(), "boolean" | "null"),
+        Value::Array(names) => names
+            .iter()
+            .all(|name| matches!(name.as_str(), Some("boolean" | "null"))),
+        _ => false,
     }
 }
 
