@@ -98,6 +98,7 @@ stderr 输出每条 Fix 及失败时的 retry hint。
 | `drop_additional_property` | 见 `drop_additional_properties` | 有 `patternProperties` 时（不做正则判断） |
 
 递归：`properties`、`items`（单 schema 形式）、本地 `$ref`（`#`、`#/$defs/...`、`#/definitions/...`，以及 2019-09 / 2020-12 草案同一资源内的静态 `$anchor`，如 `#Count`）、`allOf`（依次套用每个子 schema）。
+本地 `$ref` 先解码 URI 片段，再解释 JSON Pointer 的 `~0` / `~1` 转义。例如，`#/$defs/caf%C3%A9%20budget` 指向 `$defs` 中名为 `café budget` 的子 schema（见[回归用例](tests/encoded_local_pointer.rs)）。
 `anyOf`/`oneOf`：值已满足某个分支就不动；否则按顺序取第一个"纠正后能通过该分支校验"的分支；`oneOf` 还要求纠正后的值只匹配一个分支。
 
 安全原则：输入一开始就通过校验时不做任何 schema 纠正；有歧义时保持原值，交给校验进入 `Invalid`。
@@ -109,7 +110,6 @@ stderr 输出每条 Fix 及失败时的 retry hint。
 - `if/then/else`、`prefixItems`、元组形式 `items`、`patternProperties`、`dependentSchemas` 等关键字只参与校验，不参与纠正。
 - 超出 i64/u64 的整数字符串不会转换（会拒绝，进入 `Invalid`）；要精确保留需要打开 serde_json 的 `arbitrary_precision`，目前没有提供这个选项。
 - `anyOf`/`oneOf` 分支单独编译时只携带根上的 `$schema`/`$defs`/`definitions`；分支里指向根其它位置的引用（如 `#/properties/x` 或 `#`）无法解析，该分支会被跳过。
-- `$ref` 的 JSON Pointer 不做百分号解码。
 - 说明文字里有多段 JSON 时只取第一段。
 - 真实 OpenAI / Anthropic tool calling 坏输出的修复通过率：**尚无真实样本数据，未测**。
 
