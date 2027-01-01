@@ -122,7 +122,7 @@ stderr 指出重复键，stdout 为空。此选项不检查 stdin，也不改变
 - `if/then/else`、元组形式 `items`、`patternProperties`、`dependentSchemas` 等关键字只参与校验，不参与纠正。
 - 超出 i64/u64 的整数字符串不会转换（会拒绝，进入 `Invalid`）；要精确保留需要打开 serde_json 的 `arbitrary_precision`，目前没有提供这个选项。
 - `anyOf`/`oneOf` 分支单独编译时只携带根上的 `$schema`/`$defs`/`definitions`；分支里指向根其它位置的引用（如 `#/properties/x` 或 `#`）无法解析，该分支会被跳过。
-- 说明文字里有多段 JSON 时只取第一段。
+- 说明文字里有多段 JSON 时默认只取第一段。显式启用 `Fixer::with_unique_object()` 或 `--unique-object` 后，若开头的示例对象或选项数组是完整 JSON，且常规纠正后仍不合规，可从后面另起行的严格 JSON 对象中取唯一原样通过校验的一段。后续对象可带独占一行的 `Final answer:` 和三反引号围栏（无标签或 `json`）。遇到重复键、多解、额外说明或不完整的后续对象时保留原结果。
 - 真实 OpenAI / Anthropic tool calling 坏输出的修复通过率：**尚无真实样本数据，未测**。
 
 ## 对比与基准

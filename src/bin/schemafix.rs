@@ -2,7 +2,9 @@
 //!
 //! Exit codes: 0 valid as-is, 1 fixed, 2 still invalid, 3 input/schema/usage/output error.
 
-use std::collections::HashSet;
+#[path = "../duplicate.rs"]
+mod duplicate;
+use duplicate::duplicate_key;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -12,12 +14,13 @@ use schemafix::{FixOptions, Fixer, JsonPointer, Outcome, SchemaViolation};
 use serde_json::Value;
 
 const USAGE: &str = "usage: schemafix --schema <schema.json> [--drop-additional] [--no-defaults] \
-[--max-input-bytes <n>] [--valid-only] [--prefix-integers] [--reject-duplicate-schema-keys] < input
+[--max-input-bytes <n>] [--valid-only] [--prefix-integers] [--unique-object] [--reject-duplicate-schema-keys] < input
 
 Reads LLM output on stdin and writes any resulting JSON on stdout.
 Use --schema=<path> to pass a path that looks like an option.
 --max-input-bytes=<n> is also accepted.
 Use --prefix-integers to correct plain integer prefixItems in draft 2020-12.
+Use --unique-object to try a single validating object on later lines after a failed example.
 Use --valid-only to omit JSON that still fails schema validation.
 Use --reject-duplicate-schema-keys to reject repeated keys in any schema file object.
 Fixes and retry hints stay on stderr.
@@ -34,6 +37,7 @@ struct Args {
     opts: FixOptions,
     valid_only: bool,
     prefix_integers: bool,
+    unique_object: bool,
     reject_duplicate_schema_keys: bool,
 }
 
@@ -90,6 +94,11 @@ fn run() -> Result<u8, String> {
     } else {
         fixer
     };
+    let fixer = if args.unique_object {
+        fixer.with_unique_object()
+    } else {
+        fixer
+    };
     // The compiled fixer owns its schema; do not retain the input copy.
     drop(schema);
     let outcome = match read_input(std::io::stdin().lock(), limit)
@@ -131,42 +140,6 @@ fn run() -> Result<u8, String> {
     })
 }
 
-/// Only scan after the entire document has parsed, so syntax errors win.
-/// A colon after a string identifies a key. Track only open objects:
-/// arrays don't introduce a key scope and values need no decoding.
-fn duplicate_key(doc: &str) -> Option<String> {
-    let mut objects = Vec::new();
-    let mut string_start = None;
-    let mut bytes = doc.bytes().enumerate();
-    while let Some((i, byte)) = bytes.next() {
-        match (string_start, byte) {
-            (None, b'{') => objects.push(HashSet::new()),
-            (None, b'}') => {
-                objects.pop();
-            }
-            (None, b'"') => string_start = Some(i),
-            (Some(_), b'\\') => {
-                // Skip the escaped byte, including quotes and backslashes.
-                bytes.next();
-            }
-            (Some(start), b'"') => {
-                string_start = None;
-                if !doc[i + 1..].trim_start().starts_with(':') {
-                    continue;
-                }
-                let key: String = serde_json::from_str(&doc[start..=i]).expect("key in valid JSON");
-                let seen = objects.last_mut().expect("key inside an object");
-                if seen.contains(&key) {
-                    return Some(key);
-                }
-                seen.insert(key);
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 /// `None` means the input exceeds its configured byte budget.
 fn read_input(mut input: impl Read, limit: Option<usize>) -> std::io::Result<Option<String>> {
     let Some(limit) = limit else {
@@ -200,6 +173,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
     let mut schema_path = None;
     let mut opts = FixOptions::default();
     let mut valid_only = false;
+    let mut unique_object = false;
     let mut prefix_integers = false;
     let mut reject_duplicate_schema_keys = false;
     while let Some(arg) = argv.next() {
@@ -237,6 +211,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                                 | "--no-defaults"
                                 | "--valid-only"
                                 | "--prefix-integers"
+                                | "--unique-object"
                                 | "--reject-duplicate-schema-keys"
                                 | "--max-input-bytes"
                         )
@@ -249,6 +224,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
             "--drop-additional" => opts.drop_additional_properties = true,
             "--no-defaults" => opts.fill_defaults = false,
             "--prefix-integers" => prefix_integers = true,
+            "--unique-object" => unique_object = true,
             "--valid-only" => valid_only = true,
             "--reject-duplicate-schema-keys" => reject_duplicate_schema_keys = true,
             "--max-input-bytes" => {
@@ -279,6 +255,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
         opts,
         valid_only,
         prefix_integers,
+        unique_object,
         reject_duplicate_schema_keys,
     }))
 }

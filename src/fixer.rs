@@ -37,6 +37,7 @@ pub struct Fixer {
     branches: Resources,
     opts: FixOptions,
     prefix_integers: bool,
+    unique_object: bool,
 }
 
 impl Fixer {
@@ -67,6 +68,7 @@ impl Fixer {
             branches,
             opts,
             prefix_integers: false,
+            unique_object: false,
         })
     }
 
@@ -77,6 +79,16 @@ impl Fixer {
     pub fn with_prefix_integers(mut self) -> Self {
         self.prefix_integers =
             jsonschema::Draft::default().detect(&self.schema) == jsonschema::Draft::Draft202012;
+        self
+    }
+
+    /// After a strict example object or array still fails ordinary correction,
+    /// accept exactly one later object that validates without repair. Later
+    /// objects must start on separate lines, optionally in JSON backtick
+    /// fences. Unsupported text or ambiguity preserves the original outcome.
+    #[must_use]
+    pub fn with_unique_object(mut self) -> Self {
+        self.unique_object = true;
         self
     }
 
@@ -135,6 +147,11 @@ impl Fixer {
                             .pointer_mut(fix.path.as_str())
                             .expect("existing tuple slot") = fix.before.expect("replaced string");
                     }
+                }
+                if self.unique_object
+                    && let Some(selected) = crate::selection::select(raw, &fixes, &self.validator)
+                {
+                    return selected;
                 }
                 let errors = self.violations(&value);
                 return Outcome::Invalid {
