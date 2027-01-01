@@ -32,7 +32,12 @@ fn measured(fixer: &Fixer, input: &str) -> (Outcome, usize) {
 }
 
 #[test]
-fn selection_does_not_allocate_another_string_for_every_plain_key() {
+fn selection_avoids_per_field_and_per_example_item_allocations() {
+    plain_keys();
+    strict_example();
+}
+
+fn plain_keys() {
     let schema = json!({"type":"object","required":["k0000"]});
     let plain = Fixer::new(&schema).unwrap();
     let select = Fixer::new(&schema).unwrap().with_unique_object();
@@ -55,4 +60,29 @@ fn selection_does_not_allocate_another_string_for_every_plain_key() {
     // Allow for example parsing, audit and hash table growth, not another
     // owned key per field.
     assert!(allocations <= baseline + 128);
+}
+
+fn strict_example() {
+    let schema = json!({"type":"object","required":["n"]});
+    let plain = Fixer::new(&schema).unwrap();
+    let select = Fixer::new(&schema).unwrap().with_unique_object();
+    let example = json!(vec!["option"; 1024]);
+    let raw = format!("Example: {example}\n{{\"n\":1}}\n{{\"n\":2}}");
+    // Ambiguity preserves even the original diagnostics, isolating the
+    // additional work of looking for a unique answer.
+    let (original, baseline) = measured(&plain, &raw);
+    let (ambiguous, allocations) = measured(&select, &raw);
+    assert!(matches!(original, Outcome::Invalid { .. }));
+    assert_eq!(ambiguous, original);
+    println!("plain={baseline}, ambiguous={allocations}");
+    let raw = format!("Example: {example}\n{{\"n\":1}}");
+    let (unique, success) = measured(&select, &raw);
+    assert_eq!(unique.value(), Some(&json!({"n":1})));
+    assert_eq!(unique.fixes().len(), 1);
+    assert_eq!(unique.fixes()[0].before, Some(json!(raw)));
+    println!("unique={success}");
+    // Allow for two small records and duplicate checking, not another
+    // owned string for each element in the example.
+    assert!(allocations <= baseline + 128);
+    assert!(success <= baseline + 128);
 }

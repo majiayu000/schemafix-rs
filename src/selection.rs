@@ -26,7 +26,6 @@ fn after_example<'a>(raw: &'a str, first: &str) -> Option<&'a str> {
     if !matches!(end.trim(), "" | "." | "。") {
         return None;
     }
-    serde_json::from_str::<Value>(first).ok()?;
     duplicate_key(first).is_none().then(|| rest.trim_start())
 }
 
@@ -37,10 +36,15 @@ fn line(text: &str) -> (&str, &str) {
 
 pub(crate) fn select(
     raw: &str,
-    fixes: &[Fix],
+    parse_fixes: &[Fix],
     validator: &jsonschema::Validator,
 ) -> Option<Outcome> {
-    let extraction = fixes.first()?;
+    // Parsing a non-strict extraction always records SyntaxRepair too.
+    // An extraction alone proves the example already parsed strictly;
+    // later schema corrections do not affect that fact.
+    let [extraction] = parse_fixes else {
+        return None;
+    };
     if extraction.kind != FixKind::ExtractJson {
         return None;
     }
