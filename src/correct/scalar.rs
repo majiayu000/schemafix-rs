@@ -33,6 +33,26 @@ pub(super) fn correct(
     c.record(Fix::replaced(path, kind, before, converted));
 }
 
+/// Borrow the declared scalar types without building a heap-allocated list.
+/// Container types and unknown names require the normal correction walk.
+pub(super) fn leaf_types<'a, 'b>(
+    declared: &'a Value,
+    buffer: &'b mut [&'a str; 5],
+) -> Option<&'b [&'a str]> {
+    let names = match declared {
+        Value::Array(names) => names.as_slice(),
+        _ => std::slice::from_ref(declared),
+    };
+    let types = buffer.get_mut(..names.len())?;
+    for (slot, name) in types.iter_mut().zip(names) {
+        let name @ ("string" | "null" | "boolean" | "integer" | "number") = name.as_str()? else {
+            return None;
+        };
+        *slot = name;
+    }
+    Some(types)
+}
+
 /// A string or integer child of a single scalar-type leaf has at most one correction.
 /// Defer its path allocation until conversion succeeds and move that path
 /// directly into the audit. Containers, unions and other types use traversal.
@@ -42,21 +62,14 @@ pub(super) fn correct_scalar_child(
     declared: Option<&Value>,
     path: impl FnOnce() -> JsonPointer,
 ) -> bool {
-    if let Some(names) = declared.and_then(Value::as_array) {
-        // Scalar-only unions need no container traversal. Borrow the names
-        // on the stack and move the child path only when a conversion occurs.
-        if names.len() > 5 || value.is_array() {
+    if let Some(declared @ Value::Array(_)) = declared {
+        if value.is_array() {
             return false;
         }
-        let mut types = [""; 5];
-        for (slot, name) in types.iter_mut().zip(names) {
-            let Some(name @ ("string" | "null" | "boolean" | "integer" | "number")) = name.as_str()
-            else {
-                return false;
-            };
-            *slot = name;
-        }
-        let types = &types[..names.len()];
+        let mut buffer = [""; 5];
+        let Some(types) = leaf_types(declared, &mut buffer) else {
+            return false;
+        };
         let correction = if let Some(text) = integer_text(value, types) {
             Some((FixKind::NumberToString, Value::String(text)))
         } else if types.contains(&"string") || types.is_empty() {
@@ -126,7 +139,7 @@ fn integer_text(value: &Value, types: &[&str]) -> Option<String> {
     (wants_only_string && integral).then(|| value.to_string())
 }
 
-fn convert(text: &str, types: &[&str]) -> Option<(FixKind, Value)> {
+pub(super) fn convert(text: &str, types: &[&str]) -> Option<(FixKind, Value)> {
     if types.contains(&"null") && text == "null" {
         return Some((FixKind::StringToNull, Value::Null));
     }

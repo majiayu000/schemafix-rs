@@ -169,3 +169,72 @@ fn rejected_nested_trials_keep_prior_audit_and_discard_speculative_fixes() {
         assert!(rejected.fixes().is_empty());
     }
 }
+
+#[test]
+fn scalar_text_trials_defer_the_audit_until_acceptance() {
+    let raw = json!(vec!["42"; 512]).to_string();
+    for keyword in ["anyOf", "oneOf"] {
+        // The unknown annotation forces generic trials for comparison.
+        let make = |generic: bool| {
+            let mut branches = json!([
+                {"type":"integer","maximum":10},
+                {"type":["boolean","null"]},
+                {"type":["integer","null"],"minimum":11}
+            ]);
+            if generic {
+                for branch in branches.as_array_mut().unwrap() {
+                    branch["x-control"] = json!(true);
+                }
+            }
+            Fixer::new(&json!({"items":{(keyword):branches}})).unwrap()
+        };
+        let (control, baseline) = measured(&make(true), &raw);
+        let (out, actual) = measured(&make(false), &raw);
+        assert_eq!(out, control);
+        assert!(matches!(out, Outcome::Fixed { .. }));
+        assert_eq!(out.value(), Some(&json!(vec![42; 512])));
+        assert_eq!(out.fixes().len(), 512);
+        eprintln!("{keyword}: {actual} allocations vs {baseline} for generic trials");
+        assert!(actual + 512 * 3 <= baseline);
+    }
+}
+
+#[test]
+fn scalar_text_trials_preserve_rejections_overlap_and_fallbacks() {
+    for keyword in ["anyOf", "oneOf"] {
+        for branches in [
+            json!([{"type":"number"},{"type":"integer"}]),
+            json!([{"type":"boolean","const":false},{"type":["null","integer"]}]),
+            json!([{"type":["number","boolean","null"]},{"type":"array"}]),
+            json!([{"type":["integer","string"],"pattern":"^z"},{"type":"boolean"}]),
+            json!([{"type":["object","number"]},{"type":"null"}]),
+        ] {
+            let fast = Fixer::new(&json!({(keyword):branches})).unwrap();
+            let mut generic = branches.clone();
+            for branch in generic.as_array_mut().unwrap() {
+                branch["x-control"] = json!(true);
+            }
+            let reference = Fixer::new(&json!({(keyword):generic})).unwrap();
+            for input in [
+                json!("42"),
+                json!("0.5"),
+                json!("1e2"),
+                json!("null"),
+                json!("TRUE"),
+                json!("false"),
+                json!("{}"),
+                json!("bad"),
+                json!(["42"]),
+                json!(null),
+                json!(7),
+            ] {
+                let raw = input.to_string();
+                assert_eq!(
+                    fast.fix(&raw),
+                    reference.fix(&raw),
+                    "{keyword} {branches} {raw}"
+                );
+            }
+        }
+    }
+}
