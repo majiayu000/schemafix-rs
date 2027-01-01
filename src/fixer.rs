@@ -36,6 +36,7 @@ pub struct Fixer {
     validator: jsonschema::Validator,
     branches: Resources,
     opts: FixOptions,
+    prefix_integers: bool,
 }
 
 impl Fixer {
@@ -65,7 +66,18 @@ impl Fixer {
             validator,
             branches,
             opts,
+            prefix_integers: false,
         })
+    }
+
+    /// Opt into lossless numeric-string correction at plain integer
+    /// positions in 2020-12 `prefixItems`. The entire result must validate.
+    /// Does not follow references or descend through combinators.
+    #[must_use]
+    pub fn with_prefix_integers(mut self) -> Self {
+        self.prefix_integers =
+            jsonschema::Draft::default().detect(&self.schema) == jsonschema::Draft::Draft202012;
+        self
     }
 
     /// Run the full pipeline on raw model output.
@@ -97,6 +109,15 @@ impl Fixer {
                 Corrector::new(&self.schema, &self.opts, &self.branches).with_fixes(fixes);
             corrector.correct(&mut value, &self.schema, &JsonPointer::root());
             fixes = corrector.into_fixes();
+            let ordinary = fixes.len();
+            if self.prefix_integers {
+                crate::correct::prefix::correct(
+                    &mut value,
+                    &self.schema,
+                    &JsonPointer::root(),
+                    &mut fixes,
+                );
+            }
             // Earlier parsing fixes precede the first validation check.
             let unchanged = fixes.len() == prefix_len;
             if prefix_len != 0 && fixes.len() > prefix_capacity {
@@ -106,6 +127,15 @@ impl Fixer {
                 fixes.shrink_to(fixes.len().max(prefix_capacity.saturating_mul(2)));
             }
             if unchanged || !self.validator.is_valid(&value) {
+                // Prefix edits replace disjoint scalar leaves only. Undo them
+                // on failure without cloning the entire candidate document.
+                if fixes.len() > ordinary {
+                    for fix in fixes.drain(ordinary..) {
+                        *value
+                            .pointer_mut(fix.path.as_str())
+                            .expect("existing tuple slot") = fix.before.expect("replaced string");
+                    }
+                }
                 let errors = self.violations(&value);
                 return Outcome::Invalid {
                     value: Some(value),

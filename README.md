@@ -66,12 +66,19 @@ let (weather, fixes) = schemafix::parse::<Weather>(raw)?;
 cargo run --bin schemafix -- --schema schema.json < llm_output.txt
 ```
 
-可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`、`--valid-only`、`--reject-duplicate-schema-keys`。
+可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`、`--valid-only`、`--prefix-integers`、`--reject-duplicate-schema-keys`。
 默认 stdout 输出解析后的 JSON，即使退出码为 2、JSON 仍不符合 schema；无法解析时不输出。
 stderr 输出每条 Fix 及失败时的 retry hint。
 
 如果把 stdout 交给下游程序，使用 `--valid-only` 可确保只输出符合 schema 的 JSON
 （退出码 0 或 1）。退出码为 2 时 stdout 为空，stderr 和退出码不变。
+
+默认只校验 `prefixItems`。对 2020-12（含默认草案）的固定元组，可用 `--prefix-integers`
+或 `Fixer::new(&schema)?.with_prefix_integers()` 开启按位纠正。例如
+`{"prefixItems":[{"type":"integer"},{"type":"string"}]}` 会把 `["7","03"]` 改为 `[7,"03"]`。
+只处理已有的、直接声明 `type: integer`（可带标题等注解）的位置，复用无损整数转换规则。
+支持沿普通对象属性和数组元素查找，不穿过引用、联合、条件或组合约束。先应用原有纠正，
+再尝试这些位置；整个结果通过校验才保留新增改动和逐项审计记录。
 
 默认情况下，schema 文件同一对象的重名键以后一个为准。加上 `--reject-duplicate-schema-keys` 后，
 CLI 会先检查完整的 JSON 语法，再逐个对象比较解码后的键名。例如 `"type"` 和 `"\u0074ype"`
@@ -112,7 +119,7 @@ stderr 指出重复键，stdout 为空。此选项不检查 stdin，也不改变
 
 - 不调用 LLM、不做重试循环；只给 `retry_hint()`。
 - 不支持远程 `$ref`（`jsonschema` 关闭了默认的 http/file 解析，含远程引用的 schema 在 `Fixer::new` 时报错）。
-- `if/then/else`、`prefixItems`、元组形式 `items`、`patternProperties`、`dependentSchemas` 等关键字只参与校验，不参与纠正。
+- `if/then/else`、元组形式 `items`、`patternProperties`、`dependentSchemas` 等关键字只参与校验，不参与纠正。
 - 超出 i64/u64 的整数字符串不会转换（会拒绝，进入 `Invalid`）；要精确保留需要打开 serde_json 的 `arbitrary_precision`，目前没有提供这个选项。
 - `anyOf`/`oneOf` 分支单独编译时只携带根上的 `$schema`/`$defs`/`definitions`；分支里指向根其它位置的引用（如 `#/properties/x` 或 `#`）无法解析，该分支会被跳过。
 - 说明文字里有多段 JSON 时只取第一段。
