@@ -1,0 +1,60 @@
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
+
+fn run(raw: &str, extra: &[&str]) -> Output {
+    let path = std::env::temp_dir().join(format!("schemafix-unique-{}.json", std::process::id()));
+    std::fs::write(
+        &path,
+        r#"{"type":"object","required":["n"],"properties":{"n":{"type":"integer"}}}"#,
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_schemafix"))
+        .arg("--schema")
+        .arg(&path)
+        .arg("--valid-only")
+        .args(extra)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if let Err(err) = child.stdin.take().unwrap().write_all(raw.as_bytes()) {
+        assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+    let output = child.wait_with_output().unwrap();
+    std::fs::remove_file(path).unwrap();
+    output
+}
+
+#[test]
+fn only_explicit_fallback_can_rescue_a_failed_extraction() {
+    for nl in ["\r", "\n", "\r\n"] {
+        let raw = format!("Example: `{{}}`{nl}Final answer:{nl}```json{nl}{{\"n\": 3}}{nl}```");
+        let default = run(&raw, &[]);
+        assert_eq!(default.status.code(), Some(2));
+        assert!(default.stdout.is_empty());
+        let selected = run(&raw, &["--unique-object"]);
+        assert_eq!(selected.status.code(), Some(1));
+        assert_eq!(selected.stdout, b"{\"n\":3}\n");
+        let audit = String::from_utf8(selected.stderr).unwrap();
+        assert_eq!(audit.lines().count(), 1);
+        assert!(audit.contains("extract_json"));
+    }
+    for raw in [
+        "{}\n{\"n\":1}\n{\"n\":1}",
+        "{}\n{\"n\":1}\n{\"n\":2}",
+        "{}\n{\"n\":\"1\"}",
+        "{}\n[{\"n\":1}]",
+        "{}\n> {\"n\":1}",
+        "{}\n{\"n\":2,\"\\u006e\":1}",
+        "{\"n\":\"2\"}\n{\"n\":1}",
+    ] {
+        let a = run(raw, &[]);
+        let b = run(raw, &["--unique-object"]);
+        assert_eq!(
+            (a.status, a.stdout, a.stderr),
+            (b.status, b.stdout, b.stderr),
+            "{raw}"
+        );
+    }
+}

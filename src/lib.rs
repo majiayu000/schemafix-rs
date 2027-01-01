@@ -25,10 +25,12 @@
 //! ```
 
 mod correct;
+mod duplicate;
 mod fix;
 mod fixer;
 mod hint;
 mod parse;
+mod selection;
 #[cfg(feature = "schemars")]
 mod typed;
 
