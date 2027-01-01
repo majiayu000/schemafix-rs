@@ -58,3 +58,28 @@ fn only_explicit_fallback_can_rescue_a_failed_extraction() {
         );
     }
 }
+
+#[test]
+fn duplicate_detection_compares_decoded_keys_in_the_same_object_only() {
+    let schema = serde_json::json!({"type":"object","required":["n"]});
+    let plain = schemafix::Fixer::new(&schema).unwrap();
+    let select = schemafix::Fixer::new(&schema).unwrap().with_unique_object();
+    for raw in [
+        r#"{}
+{"n":1,"a":[{"é":0,"\u00e9":1}]}"#,
+        r#"{}
+{"n":1,"\u00e9":0,"é":1}"#,
+        r#"{"\u006b":1,"k":2}
+{"n":3}"#,
+    ] {
+        assert_eq!(select.fix(raw), plain.fix(raw), "{raw}");
+    }
+    let result = select.fix(
+        r#"{}
+{"n":1,"a":[{"é":0},{"\u00e9":1}]}"#,
+    );
+    assert_eq!(
+        result.value(),
+        Some(&serde_json::json!({"n":1,"a":[{"é":0},{"é":1}]}))
+    );
+}
