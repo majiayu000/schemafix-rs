@@ -118,7 +118,7 @@ pub(super) fn correct<'a>(
     } else {
         0
     };
-    let leaf_type = super::leaf_type(items_keywords);
+    let leaf_type = super::shared_leaf_type(items_keywords);
     let enum_only = super::enum_only(items_keywords);
     let typed_string_enum = super::typed_string_enum(items_keywords);
     for (index, item) in items.iter_mut().enumerate().skip(prefix_len) {

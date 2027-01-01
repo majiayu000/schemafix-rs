@@ -135,3 +135,63 @@ fn string_unions_keep_non_string_and_nested_corrections() {
     assert!(matches!(out, Outcome::Fixed { .. }));
     assert_eq!(out.value(), Some(&json!([null, "7", "ON"])));
 }
+
+#[test]
+fn repeated_numeric_enum_children_reuse_leaf_paths() {
+    let run = |extra: bool, raw: &str| {
+        let mut code = json!({"type":["integer","null"],"enum":[0,1,2,null],"minimum":0});
+        if extra {
+            // An opaque keyword forces ordinary traversal of each child.
+            code["x-reference"] = json!(true);
+        }
+        let fixer = Fixer::new(&json!({"properties":{
+            "codes":{"items":code},
+            "byKey":{"additionalProperties":code}
+        }}))
+        .unwrap();
+        measured(&fixer, raw)
+    };
+    let mut by_key = serde_json::Map::new();
+    for n in 0..512 {
+        by_key.insert(format!("a~/{n}"), json!("2"));
+    }
+    let raw = json!({"codes":vec!["1";512],"byKey":by_key}).to_string();
+    let (reference, slow) = run(true, &raw);
+    let (actual, fast) = run(false, &raw);
+    assert_eq!(actual, reference);
+    assert!(matches!(actual, Outcome::Fixed { .. }));
+    assert_eq!(actual.fixes().len(), 1024);
+    eprintln!("numeric enum allocations: {fast}; ordinary traversal: {slow}");
+    assert!(fast + 1024 <= slow);
+}
+
+#[test]
+fn shared_enums_preserve_full_audits_and_validation() {
+    let values = json!([1,0,"0","2","3","Bad","on",["on"],[1],["1"],true,"false","null",null,{},[],[1,2],{"a":"1"}]);
+    let mut by_key = serde_json::Map::new();
+    for (index, value) in values.as_array().unwrap().iter().enumerate() {
+        by_key.insert(format!("é~/{index}"), value.clone());
+    }
+    let raw = json!({"codes":values,"byKey":by_key}).to_string();
+    for mut code in [
+        json!({"type":"integer","enum":[0,1]}),
+        json!({"type":["boolean","null"],"enum":[false,null]}),
+        json!({"type":"integer","enum":[0,1,"ON"]}),
+        json!({"type":["string","null"],"enum":["ON",null]}),
+        json!({"type":"array","enum":[[1],[2]]}),
+        json!({"type":"object","enum":[{"a":1}],"properties":{"a":{"type":"integer"}}}),
+    ] {
+        let run = |child: &serde_json::Value| {
+            Fixer::new(&json!({"properties":{
+                "codes":{"items":child},
+                "byKey":{"additionalProperties":child}
+            }}))
+            .unwrap()
+            .fix(&raw)
+        };
+        let actual = run(&code);
+        assert!(matches!(actual, Outcome::Invalid { .. }));
+        code["x-reference"] = json!(true);
+        assert_eq!(actual, run(&code));
+    }
+}

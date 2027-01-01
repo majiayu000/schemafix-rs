@@ -94,7 +94,7 @@ impl<'a> ChildKind<'a> {
         Self {
             enum_only: super::enum_only(map),
             typed_string_enum: super::typed_string_enum(map),
-            leaf_type: super::leaf_type(map),
+            leaf_type: super::shared_leaf_type(map),
             assertion_only: super::assertion_only(map),
         }
     }

@@ -269,6 +269,21 @@ fn leaf_type(keywords: &serde_json::Map<String, Value>) -> Option<&Value> {
         .then_some(declared)
 }
 
+/// For shared items and additionalProperties schemas, check the enum
+/// once per collection, not once per child. Without string choices it
+/// cannot drive case correction; final validation still checks membership.
+fn shared_leaf_type(keywords: &serde_json::Map<String, Value>) -> Option<&Value> {
+    let Some(choices) = keywords.get("enum") else {
+        return leaf_type(keywords);
+    };
+    let declared = keywords.get("type")?;
+    (keywords
+        .keys()
+        .all(|key| key == "type" || key == "enum" || is_validation_only_keyword(key))
+        && !choices.as_array()?.iter().any(Value::is_string))
+    .then_some(declared)
+}
+
 fn matches_leaf_type(declared: &Value, value: &Value) -> bool {
     match declared {
         Value::String(name) => has_declared_type(value, &[name]),
