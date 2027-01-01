@@ -159,9 +159,7 @@ fn correct_branches<'a>(
             return;
         }
         let mut candidate = value.clone();
-        let mut trial = c.trial();
-        trial.correct(&mut candidate, branch, path);
-        let mut fixes = trial.into_fixes();
+        let mut fixes = c.trial(&mut candidate, branch, path);
         // The original branch check already rejected this value. A trial
         // with no recorded correction cannot change that result.
         if fixes.is_empty() || !check.is_valid(&candidate) {

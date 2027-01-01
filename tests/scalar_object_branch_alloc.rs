@@ -118,3 +118,54 @@ fn singleton_leaf_trials_can_still_unwrap_and_convert() {
         }
     }
 }
+
+#[test]
+fn repeated_branch_trials_reuse_scoped_reference_targets() {
+    let raw = json!(vec!["7"; 512]).to_string();
+    let mut counts = Vec::new();
+    for keyword in ["anyOf", "oneOf"] {
+        let make = |reference: &str| {
+            Fixer::new(&json!({
+                "$defs":{"count":{"type":"integer"}},
+                "items":{(keyword):[{"$ref":reference},{"type":"null"}]}
+            }))
+            .unwrap()
+        };
+        let (control, baseline) = measured(&make("#/$defs/count"), &raw);
+        let (out, actual) = measured(&make("#/$defs/%63ount"), &raw);
+        assert!(matches!(out, Outcome::Fixed { .. }));
+        assert_eq!(out.value(), Some(&json!(vec![7; 512])));
+        assert_eq!(out.fixes(), control.fixes());
+        assert_eq!(out.fixes().len(), 512);
+        eprintln!("{keyword}: encoded {actual}; plain {baseline}");
+        counts.push((actual, baseline));
+    }
+    for (actual, baseline) in counts {
+        assert!(actual <= baseline + 8, "{actual} vs {baseline}");
+    }
+}
+
+#[test]
+fn rejected_nested_trials_keep_prior_audit_and_discard_speculative_fixes() {
+    for keyword in ["anyOf", "oneOf"] {
+        let schema = json!({
+            "$defs":{"count":{"type":"integer"}},
+            "items":{(keyword):[
+                {"type":"object","properties":{"discard":{"$ref":"#/$defs/%63ount"}},"required":["missing"]},
+                {"type":"object","properties":{"keep":{"anyOf":[{"$ref":"#/$defs/%63ount"},{"type":"null"}]}}}
+            ]}
+        });
+        let fixer = Fixer::new(&schema).unwrap();
+        let out = fixer.fix(r#"[{"discard":"3","keep":"4"},{"discard":"5","keep":"6"}]"#);
+        assert!(matches!(out, Outcome::Fixed { .. }));
+        assert_eq!(
+            out.value(),
+            Some(&json!([{"discard":"3","keep":4},{"discard":"5","keep":6}]))
+        );
+        let paths: Vec<_> = out.fixes().iter().map(|fix| fix.path.as_str()).collect();
+        assert_eq!(paths, ["/0/keep", "/1/keep"]);
+        let rejected = fixer.fix(r#"[{"discard":"7","keep":"wrong"}]"#);
+        assert!(matches!(rejected, Outcome::Invalid { .. }));
+        assert!(rejected.fixes().is_empty());
+    }
+}
