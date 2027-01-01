@@ -127,25 +127,32 @@ fn correct_branches<'a>(
         {
             continue;
         }
+        // A matching singleton child needs only an unwrap. Validate it
+        // in place before copying anything for the result or audit.
         // Scalar leaves that accept strings were skipped above. For the
         // others, conversion is the only possible change to a string.
         // Like enum case matching, it can borrow the input until all
         // assertions and oneOf competitors have been checked.
         let mut buffer = [""; 5];
-        let direct = if let Some(text) = value.as_str()
+        let direct = if let Some(child) = super::array::matching_singleton(value, leaf) {
+            Some((FixKind::UnwrapSingleton, Cow::Borrowed(child)))
+        } else if let Some(text) = value.as_str()
             && let Some(types) = leaf.and_then(|ty| super::scalar::leaf_types(ty, &mut buffer))
         {
-            let Some(converted) = super::scalar::convert(text, types) else {
+            let Some((kind, converted)) = super::scalar::convert(text, types) else {
                 continue;
             };
-            Some(converted)
+            Some((kind, Cow::Owned(converted)))
         } else if keywords.is_some_and(|keywords| {
             super::enum_only(keywords) || (value.is_string() && super::typed_string_enum(keywords))
         }) {
             let Some(corrected) = super::enum_::matching_enum_string(value, branch) else {
                 continue;
             };
-            Some((FixKind::EnumCase, Value::String(corrected.to_owned())))
+            Some((
+                FixKind::EnumCase,
+                Cow::Owned(Value::String(corrected.to_owned())),
+            ))
         } else {
             None
         };
@@ -160,6 +167,7 @@ fn correct_branches<'a>(
             }
             // Once the branch is accepted, move the original into the audit
             // record instead of cloning it for a speculative correction.
+            let candidate = candidate.into_owned();
             let before = std::mem::replace(value, candidate);
             c.record(Fix::replaced(path, kind, before, value.clone()));
             return;
