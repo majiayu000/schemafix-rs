@@ -306,3 +306,60 @@ fn singleton_trials_keep_overlap_rejection_and_multi_step_fallbacks() {
         }
     }
 }
+
+#[test]
+fn rejected_scalar_unions_do_not_clone_object_rows() {
+    let row = json!({"count":"7","meta":{"status":"ready","labels":["alpha","beta"]}});
+    let raw = json!(vec![row; 256]).to_string();
+    let mut counts = Vec::new();
+    for keyword in ["anyOf", "oneOf"] {
+        let make = |first| {
+            Fixer::new(&json!({"items":{(keyword):[
+                first,
+                {"type":"object","properties":{"count":{"type":"integer"}}}
+            ]}}))
+            .unwrap()
+        };
+        let (control, baseline) = measured(&make(json!(false)), &raw);
+        let (out, actual) = measured(&make(json!({"type":["string","null"]})), &raw);
+        assert_eq!(out, control);
+        assert!(matches!(out, Outcome::Fixed { .. }));
+        assert_eq!(out.fixes().len(), 256);
+        assert_eq!(out.value().unwrap()[255]["count"], 7);
+        eprintln!("{keyword}: nullable string {actual}; false control {baseline}");
+        counts.push((actual, baseline));
+    }
+    for (actual, baseline) in counts {
+        assert!(actual <= baseline + 10, "{actual} vs {baseline}");
+    }
+}
+
+#[test]
+fn object_union_trials_preserve_array_wrapping_and_property_edits() {
+    for keyword in ["anyOf", "oneOf"] {
+        let raw = r#"{"count":"7"}"#;
+        for branch in [
+            json!({"type":["null","array"]}),
+            json!({"type":["object","null"],"properties":{"count":{"type":"integer"}}}),
+        ] {
+            let make = |first| Fixer::new(&json!({(keyword):[first,branch]})).unwrap();
+            let expected = make(json!(false)).fix(raw);
+            assert!(matches!(expected, Outcome::Fixed { .. }));
+            assert_eq!(expected.fixes().len(), 1);
+            for kinds in [
+                json!(["integer", "boolean"]),
+                json!(["string", "number", "integer", "null", "boolean"]),
+            ] {
+                assert_eq!(make(json!({"type":kinds})).fix(raw), expected);
+            }
+        }
+        let rejected = Fixer::new(&json!({(keyword):[
+            {"type":["string","null"]},{"type":["integer","boolean"]}
+        ]}))
+        .unwrap()
+        .fix(raw);
+        assert!(matches!(rejected, Outcome::Invalid { .. }));
+        assert!(rejected.fixes().is_empty());
+        assert_eq!(rejected.value(), Some(&json!({"count":"7"})));
+    }
+}
