@@ -41,8 +41,26 @@ pub(super) fn correct_container_child(
     declared: Option<&Value>,
     path: impl FnOnce() -> JsonPointer,
 ) -> bool {
-    let Some(name @ ("object" | "array")) = declared.and_then(Value::as_str) else {
-        return false;
+    // A nullable container behaves like its non-null type except for
+    // the string "null": convert that scalar before considering a wrap.
+    // Literal null already passes through both container cases unchanged.
+    let name = match declared {
+        Some(Value::String(name)) if matches!(name.as_str(), "object" | "array") => name.as_str(),
+        Some(Value::Array(names)) => {
+            let [a, b] = names.as_slice() else {
+                return false;
+            };
+            let (kind, null) = match (a.as_str(), b.as_str()) {
+                (Some(kind @ ("object" | "array")), Some("null")) => (kind, b),
+                (Some("null"), Some(kind @ ("object" | "array"))) => (kind, a),
+                _ => return false,
+            };
+            if value.as_str() == Some("null") {
+                return super::scalar::correct_scalar_child(c, value, Some(null), path);
+            }
+            kind
+        }
+        _ => return false,
     };
     let Some(text) = value.as_str() else {
         if name != "array" {

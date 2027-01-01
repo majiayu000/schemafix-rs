@@ -96,3 +96,49 @@ fn leaf_array_matches_traversal_for_string_inputs() {
         );
     }
 }
+
+#[test]
+fn nullable_containers_use_no_more_paths_than_plain_containers() {
+    for (kind, raw) in [("array", "[1,2]"), ("object", r#"{"a":1}"#)] {
+        let input = json!({"a/~":vec![raw;512]}).to_string();
+        let measure = |types| {
+            let fixer =
+                Fixer::new(&json!({"properties":{"a/~":{"items":{"type":types}}}})).unwrap();
+            COUNT.with(|c| c.set(Some(0)));
+            let out = fixer.fix(&input);
+            (out, COUNT.with(|c| c.replace(None).unwrap()))
+        };
+        let (plain, baseline) = measure(json!(kind));
+        let (nullable, observed) = measure(json!([kind, "null"]));
+        assert!(matches!(nullable, Outcome::Fixed { .. }));
+        assert_eq!(nullable.value(), plain.value());
+        assert_eq!(nullable.fixes().len(), 512);
+        assert_eq!(nullable.fixes(), plain.fixes());
+        eprintln!("{kind}: plain {baseline}, nullable {observed}");
+        // Allow small fixed differences in validator overhead, not a clone per item.
+        assert!(
+            observed <= baseline + 32,
+            "{kind}: {observed} vs {baseline}"
+        );
+    }
+}
+
+#[test]
+fn nullable_container_leaves_match_full_traversal() {
+    for kind in ["array", "object"] {
+        for types in [json!(["null", kind]), json!([kind, "null"])] {
+            let run = |leaf| {
+                let fixer = Fixer::new(&json!({"properties":{"a/~":leaf}})).unwrap();
+                let input =
+                    json!({"a/~": [null,"null","NULL",true,4,"{}","[1]",["{}"],["null"],"bad"]});
+                fixer.fix(&input.to_string())
+            };
+            let leaf = run(json!({"items":{"type":types}}));
+            // Boolean items has no effect on validity but forces general correction.
+            let full = run(json!({"items":{"type":types,"items":true}}));
+            assert_eq!(leaf, full);
+            assert_eq!(leaf.fixes()[0].kind, FixKind::StringToNull);
+            assert_eq!(leaf.fixes()[0].path.as_str(), "/a~1~0/1");
+        }
+    }
+}
