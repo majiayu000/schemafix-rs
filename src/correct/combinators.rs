@@ -112,6 +112,7 @@ fn correct_branches<'a>(
         // Objects cannot be coerced into a scalar-only leaf; only array
         // wrapping or object-driving keywords could alter these values.
         let keywords = branch.as_object();
+        let mut buffer = [""; 5];
         let leaf = keywords.and_then(super::leaf_type);
         if branch == &Value::Bool(false)
             || keywords.is_some_and(validation_only_branch)
@@ -119,10 +120,7 @@ fn correct_branches<'a>(
                 super::matches_leaf_type(declared, value)
                     || value.as_array().is_some_and(|items| items.len() != 1)
                     || (value.is_object()
-                        && matches!(
-                            declared.as_str(),
-                            Some("null" | "boolean" | "integer" | "number" | "string")
-                        ))
+                        && super::scalar::leaf_types(declared, &mut buffer).is_some())
             })
         {
             continue;
@@ -133,7 +131,6 @@ fn correct_branches<'a>(
         // others, conversion is the only possible change to a string.
         // Like enum case matching, it can borrow the input until all
         // assertions and oneOf competitors have been checked.
-        let mut buffer = [""; 5];
         let direct = if let Some(child) = super::array::matching_singleton(value, leaf) {
             Some((FixKind::UnwrapSingleton, Cow::Borrowed(child)))
         } else if let Some(text) = value.as_str()
