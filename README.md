@@ -66,19 +66,24 @@ let (weather, fixes) = schemafix::parse::<Weather>(raw)?;
 cargo run --bin schemafix -- --schema schema.json < llm_output.txt
 ```
 
-可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`、`--valid-only`。
+可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`、`--valid-only`、`--reject-duplicate-schema-keys`。
 默认 stdout 输出解析后的 JSON，即使退出码为 2、JSON 仍不符合 schema；无法解析时不输出。
 stderr 输出每条 Fix 及失败时的 retry hint。
 
 如果把 stdout 交给下游程序，使用 `--valid-only` 可确保只输出符合 schema 的 JSON
 （退出码 0 或 1）。退出码为 2 时 stdout 为空，stderr 和退出码不变。
 
+默认情况下，schema 文件同一对象的重名键以后一个为准。加上 `--reject-duplicate-schema-keys` 后，
+CLI 会先检查完整的 JSON 语法，再逐个对象比较解码后的键名。例如 `"type"` 和 `"\u0074ype"`
+视为同一个键，不同对象中的同名键互不影响。发现重复时，在读取 stdin 前退出（码 3），
+stderr 指出重复键，stdout 为空。此选项不检查 stdin，也不改变 Rust API。
+
 | 退出码 | 含义 |
 |---|---|
 | 0 | 原样通过 |
 | 1 | 修复后通过 |
 | 2 | 仍不符合 schema（或文本无法解析为 JSON） |
-| 3 | schema 文件读不到 / 不是 JSON / 编译失败、stdin 读失败、stdout / stderr 写失败、参数错误 |
+| 3 | schema 文件读不到 / 不是 JSON / 启用重键检查时发现重复键 / 编译失败、stdin 读失败、stdout / stderr 写失败、参数错误 |
 
 ## 会做的纠正
 

@@ -2,6 +2,7 @@
 //!
 //! Exit codes: 0 valid as-is, 1 fixed, 2 still invalid, 3 input/schema/usage/output error.
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -11,12 +12,13 @@ use schemafix::{FixOptions, Fixer, JsonPointer, Outcome, SchemaViolation};
 use serde_json::Value;
 
 const USAGE: &str = "usage: schemafix --schema <schema.json> [--drop-additional] [--no-defaults] \
-[--max-input-bytes <n>] [--valid-only] < input
+[--max-input-bytes <n>] [--valid-only] [--reject-duplicate-schema-keys] < input
 
 Reads LLM output on stdin and writes any resulting JSON on stdout.
 Use --schema=<path> to pass a path that looks like an option.
 --max-input-bytes=<n> is also accepted.
 Use --valid-only to omit JSON that still fails schema validation.
+Use --reject-duplicate-schema-keys to reject repeated keys in any schema file object.
 Fixes and retry hints stay on stderr.
 
 exit codes: 0 valid, 1 fixed, 2 invalid, 3 input/schema/usage/output error";
@@ -30,6 +32,7 @@ struct Args {
     schema_path: PathBuf,
     opts: FixOptions,
     valid_only: bool,
+    reject_duplicate_schema_keys: bool,
 }
 
 fn main() -> ExitCode {
@@ -62,6 +65,15 @@ fn run() -> Result<u8, String> {
     let schema_doc = schema_text.strip_prefix('\u{feff}').unwrap_or(&schema_text);
     let schema: Value = serde_json::from_str(schema_doc)
         .map_err(|err| format!("schema {} is not JSON: {err}", args.schema_path.display()))?;
+    if args.reject_duplicate_schema_keys
+        && let Some(key) = duplicate_key(schema_doc)
+    {
+        return Err(format!(
+            "schema {} has duplicate key {}",
+            args.schema_path.display(),
+            Value::String(key)
+        ));
+    }
     // The parsed Value owns its strings; release the source buffer.
     drop(schema_text);
     let limit = args.opts.max_input_bytes;
@@ -112,6 +124,42 @@ fn run() -> Result<u8, String> {
     })
 }
 
+/// Only scan after the entire document has parsed, so syntax errors win.
+/// A colon after a string identifies a key. Track only open objects:
+/// arrays don't introduce a key scope and values need no decoding.
+fn duplicate_key(doc: &str) -> Option<String> {
+    let mut objects = Vec::new();
+    let mut string_start = None;
+    let mut bytes = doc.bytes().enumerate();
+    while let Some((i, byte)) = bytes.next() {
+        match (string_start, byte) {
+            (None, b'{') => objects.push(HashSet::new()),
+            (None, b'}') => {
+                objects.pop();
+            }
+            (None, b'"') => string_start = Some(i),
+            (Some(_), b'\\') => {
+                // Skip the escaped byte, including quotes and backslashes.
+                bytes.next();
+            }
+            (Some(start), b'"') => {
+                string_start = None;
+                if !doc[i + 1..].trim_start().starts_with(':') {
+                    continue;
+                }
+                let key: String = serde_json::from_str(&doc[start..=i]).expect("key in valid JSON");
+                let seen = objects.last_mut().expect("key inside an object");
+                if seen.contains(&key) {
+                    return Some(key);
+                }
+                seen.insert(key);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// `None` means the input exceeds its configured byte budget.
 fn read_input(mut input: impl Read, limit: Option<usize>) -> std::io::Result<Option<String>> {
     let Some(limit) = limit else {
@@ -145,6 +193,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
     let mut schema_path = None;
     let mut opts = FixOptions::default();
     let mut valid_only = false;
+    let mut reject_duplicate_schema_keys = false;
     while let Some(arg) = argv.next() {
         // The ASCII separator is an encoded-string boundary even when the
         // path itself is not valid UTF-8.
@@ -179,6 +228,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                                 | "--drop-additional"
                                 | "--no-defaults"
                                 | "--valid-only"
+                                | "--reject-duplicate-schema-keys"
                                 | "--max-input-bytes"
                         )
                     )
@@ -190,6 +240,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
             "--drop-additional" => opts.drop_additional_properties = true,
             "--no-defaults" => opts.fill_defaults = false,
             "--valid-only" => valid_only = true,
+            "--reject-duplicate-schema-keys" => reject_duplicate_schema_keys = true,
             "--max-input-bytes" => {
                 if opts.max_input_bytes.is_some() {
                     return Err("--max-input-bytes may only be specified once".into());
@@ -217,6 +268,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
         schema_path,
         opts,
         valid_only,
+        reject_duplicate_schema_keys,
     }))
 }
 
