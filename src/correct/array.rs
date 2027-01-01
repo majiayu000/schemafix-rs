@@ -26,20 +26,13 @@ pub(super) fn unwrap_singleton(
     ));
 }
 
-/// A singleton whose element already matches a non-array leaf type or union
-/// needs only the unwrap. Move its child path directly into the audit.
-pub(super) fn unwrap_leaf_child(
-    c: &mut Corrector<'_>,
-    value: &mut Value,
+/// Return the child if unwrapping alone reaches the declared leaf type.
+pub(super) fn matching_singleton<'a>(
+    value: &'a Value,
     declared: Option<&Value>,
-    path: impl FnOnce() -> JsonPointer,
-) -> bool {
-    let Some(declared) = declared else {
-        return false;
-    };
-    let Some(items) = value.as_array() else {
-        return false;
-    };
+) -> Option<&'a Value> {
+    let declared = declared?;
+    let items = value.as_array()?;
     if items.len() != 1
         || match declared {
             Value::String(name) => name == "array",
@@ -48,6 +41,20 @@ pub(super) fn unwrap_leaf_child(
         }
         || !super::matches_leaf_type(declared, &items[0])
     {
+        return None;
+    }
+    Some(&items[0])
+}
+
+/// A singleton whose element already matches a non-array leaf type or union
+/// needs only the unwrap. Move its child path directly into the audit.
+pub(super) fn unwrap_leaf_child(
+    c: &mut Corrector<'_>,
+    value: &mut Value,
+    declared: Option<&Value>,
+    path: impl FnOnce() -> JsonPointer,
+) -> bool {
+    if matching_singleton(value, declared).is_none() {
         return false;
     }
     let before = std::mem::take(value);
