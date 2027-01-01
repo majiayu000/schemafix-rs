@@ -111,34 +111,45 @@ fn correct_branches<'a>(
         // Branches with item corrections still need the full trial.
         // Objects cannot be coerced into a scalar-only leaf; only array
         // wrapping or object-driving keywords could alter these values.
+        let keywords = branch.as_object();
+        let leaf = keywords.and_then(super::leaf_type);
         if branch == &Value::Bool(false)
-            || branch.as_object().is_some_and(|keywords| {
-                validation_only_branch(keywords)
-                    || super::leaf_type(keywords).is_some_and(|declared| {
-                        super::matches_leaf_type(declared, value)
-                            || is_nonconvertible_flag_text(declared, value)
-                            || value.as_array().is_some_and(|items| items.len() != 1)
-                            || (value.is_object()
-                                && matches!(
-                                    declared.as_str(),
-                                    Some("null" | "boolean" | "integer" | "number" | "string")
-                                ))
-                    })
+            || keywords.is_some_and(validation_only_branch)
+            || leaf.is_some_and(|declared| {
+                super::matches_leaf_type(declared, value)
+                    || value.as_array().is_some_and(|items| items.len() != 1)
+                    || (value.is_object()
+                        && matches!(
+                            declared.as_str(),
+                            Some("null" | "boolean" | "integer" | "number" | "string")
+                        ))
             })
         {
             continue;
         }
-        // A string already satisfies an explicit string type. In a branch
-        // with only enum and assertion/annotation siblings, the same
-        // unique case match is the only possible correction. Validate the
-        // corrected candidate against all assertions before committing.
-        if branch.as_object().is_some_and(|keywords| {
+        // Scalar leaves that accept strings were skipped above. For the
+        // others, conversion is the only possible change to a string.
+        // Like enum case matching, it can borrow the input until all
+        // assertions and oneOf competitors have been checked.
+        let mut buffer = [""; 5];
+        let direct = if let Some(text) = value.as_str()
+            && let Some(types) = leaf.and_then(|ty| super::scalar::leaf_types(ty, &mut buffer))
+        {
+            let Some(converted) = super::scalar::convert(text, types) else {
+                continue;
+            };
+            Some(converted)
+        } else if keywords.is_some_and(|keywords| {
             super::enum_only(keywords) || (value.is_string() && super::typed_string_enum(keywords))
         }) {
             let Some(corrected) = super::enum_::matching_enum_string(value, branch) else {
                 continue;
             };
-            let candidate = Value::String(corrected.to_owned());
+            Some((FixKind::EnumCase, Value::String(corrected.to_owned())))
+        } else {
+            None
+        };
+        if let Some((kind, candidate)) = direct {
             if !check.is_valid(&candidate)
                 || (exactly_one
                     && has_competing_match(branches.len(), index, |other| {
@@ -150,12 +161,7 @@ fn correct_branches<'a>(
             // Once the branch is accepted, move the original into the audit
             // record instead of cloning it for a speculative correction.
             let before = std::mem::replace(value, candidate);
-            c.record(Fix::replaced(
-                path,
-                FixKind::EnumCase,
-                before,
-                value.clone(),
-            ));
+            c.record(Fix::replaced(path, kind, before, value.clone()));
             return;
         }
         let mut candidate = value.clone();
@@ -200,22 +206,6 @@ fn correct_branches<'a>(
             }
         }
         return;
-    }
-}
-
-/// A long string cannot equal any of the scalar spellings "true",
-/// "false" or "null" accepted by the corrector. Avoid copying its entire
-/// payload when a leaf accepts only booleans and/or null.
-fn is_nonconvertible_flag_text(declared: &Value, value: &Value) -> bool {
-    if !value.as_str().is_some_and(|text| text.len() > 5) {
-        return false;
-    }
-    match declared {
-        Value::String(name) => matches!(name.as_str(), "boolean" | "null"),
-        Value::Array(names) => names
-            .iter()
-            .all(|name| matches!(name.as_str(), Some("boolean" | "null"))),
-        _ => false,
     }
 }
 
