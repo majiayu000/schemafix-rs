@@ -202,10 +202,12 @@ impl<'a> Corrector<'a> {
         self.fixes.push(fix);
     }
 
-    /// A fresh corrector that shares the schema root and options, used to try
-    /// a combinator branch without committing its fixes.
-    fn trial(&self) -> Corrector<'a> {
-        Corrector::new(self.root, self.opts, self.resources)
+    /// Trials share only immutable schema lookups, not changes to the instance
+    /// or its audit. Restore the caller's audit even for a rejected candidate.
+    fn trial(&mut self, candidate: &mut Value, branch: &'a Value, path: &JsonPointer) -> Vec<Fix> {
+        let committed = std::mem::take(&mut self.fixes);
+        self.correct(candidate, branch, path);
+        std::mem::replace(&mut self.fixes, committed)
     }
 }
 
