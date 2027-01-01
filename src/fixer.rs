@@ -149,7 +149,8 @@ impl Fixer {
                     }
                 }
                 if self.unique_object
-                    && let Some(selected) = crate::selection::select(raw, &fixes, &self.validator)
+                    && let Some(selected) =
+                        crate::selection::select(raw, &fixes[..prefix_len], &self.validator)
                 {
                     return selected;
                 }

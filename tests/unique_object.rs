@@ -83,3 +83,16 @@ fn duplicate_detection_compares_decoded_keys_in_the_same_object_only() {
         Some(&serde_json::json!({"n":1,"a":[{"é":0},{"é":1}]}))
     );
 }
+
+#[test]
+fn a_repaired_example_is_not_a_strict_container() {
+    let schema = serde_json::json!({"type":"object","required":["n"]});
+    let plain = schemafix::Fixer::new(&schema).unwrap();
+    let select = schemafix::Fixer::new(&schema).unwrap().with_unique_object();
+    for example in ["[1,2,]", "{\"x\":1,}", "{'x':1}"] {
+        let raw = format!("Example: {example}\n{{\"n\":1}}");
+        let original = plain.fix(&raw);
+        assert_eq!(original.fixes()[1].kind, schemafix::FixKind::SyntaxRepair);
+        assert_eq!(select.fix(&raw), original);
+    }
+}
