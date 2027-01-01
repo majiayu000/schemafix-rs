@@ -12,11 +12,12 @@ use schemafix::{FixOptions, Fixer, JsonPointer, Outcome, SchemaViolation};
 use serde_json::Value;
 
 const USAGE: &str = "usage: schemafix --schema <schema.json> [--drop-additional] [--no-defaults] \
-[--max-input-bytes <n>] [--valid-only] [--reject-duplicate-schema-keys] < input
+[--max-input-bytes <n>] [--valid-only] [--prefix-integers] [--reject-duplicate-schema-keys] < input
 
 Reads LLM output on stdin and writes any resulting JSON on stdout.
 Use --schema=<path> to pass a path that looks like an option.
 --max-input-bytes=<n> is also accepted.
+Use --prefix-integers to correct plain integer prefixItems in draft 2020-12.
 Use --valid-only to omit JSON that still fails schema validation.
 Use --reject-duplicate-schema-keys to reject repeated keys in any schema file object.
 Fixes and retry hints stay on stderr.
@@ -32,6 +33,7 @@ struct Args {
     schema_path: PathBuf,
     opts: FixOptions,
     valid_only: bool,
+    prefix_integers: bool,
     reject_duplicate_schema_keys: bool,
 }
 
@@ -83,6 +85,11 @@ fn run() -> Result<u8, String> {
             args.schema_path.display()
         )
     })?;
+    let fixer = if args.prefix_integers {
+        fixer.with_prefix_integers()
+    } else {
+        fixer
+    };
     // The compiled fixer owns its schema; do not retain the input copy.
     drop(schema);
     let outcome = match read_input(std::io::stdin().lock(), limit)
@@ -193,6 +200,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
     let mut schema_path = None;
     let mut opts = FixOptions::default();
     let mut valid_only = false;
+    let mut prefix_integers = false;
     let mut reject_duplicate_schema_keys = false;
     while let Some(arg) = argv.next() {
         // The ASCII separator is an encoded-string boundary even when the
@@ -228,6 +236,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                                 | "--drop-additional"
                                 | "--no-defaults"
                                 | "--valid-only"
+                                | "--prefix-integers"
                                 | "--reject-duplicate-schema-keys"
                                 | "--max-input-bytes"
                         )
@@ -239,6 +248,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
             }
             "--drop-additional" => opts.drop_additional_properties = true,
             "--no-defaults" => opts.fill_defaults = false,
+            "--prefix-integers" => prefix_integers = true,
             "--valid-only" => valid_only = true,
             "--reject-duplicate-schema-keys" => reject_duplicate_schema_keys = true,
             "--max-input-bytes" => {
@@ -268,6 +278,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
         schema_path,
         opts,
         valid_only,
+        prefix_integers,
         reject_duplicate_schema_keys,
     }))
 }

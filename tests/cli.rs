@@ -237,3 +237,31 @@ fn closed_stderr_keeps_usage_and_output_errors_at_exit_3() {
         .unwrap();
     assert_eq!(status.code(), Some(3));
 }
+
+#[test]
+fn prefix_integers_require_opt_in_and_keep_syntax_audit() {
+    let path = schema_file(
+        "point.json",
+        r#"{"properties":{"point":{"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"integer"},{"type":"integer"}]}}}"#,
+    );
+    let path = path.to_str().unwrap();
+    for raw in [r#"{"point":["1","2"]}"#, r#"{"point":["1","2"]"#] {
+        let baseline = cli(&["--schema", path, "--valid-only"], raw);
+        assert_eq!(baseline.status.code(), Some(2));
+        assert!(baseline.stdout.is_empty());
+        let out = cli(
+            &["--schema", path, "--valid-only", "--prefix-integers"],
+            raw,
+        );
+        let log = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(1), "{log}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().trim(),
+            r#"{"point":[1,2]}"#
+        );
+        assert_eq!(log.contains("syntax_repair"), !raw.ends_with('}'));
+        for index in 0..2 {
+            assert!(log.contains(&format!("fixed /point/{index} string_to_number:")));
+        }
+    }
+}

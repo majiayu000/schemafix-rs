@@ -6,6 +6,7 @@ mod array;
 mod combinators;
 mod enum_;
 mod object;
+pub(crate) mod prefix;
 mod refs;
 mod scalar;
 mod stringified;
