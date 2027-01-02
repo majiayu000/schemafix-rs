@@ -171,6 +171,16 @@ impl Fixer {
         }
     }
 
+    /// Opt into audited omission of genuinely invalid members of plain
+    /// homogeneous root arrays or directly named object array properties.
+    /// Runs ordinary correction first, then considers omissions only for strict
+    /// JSON with unambiguous original positions. Unsupported schema constructs,
+    /// a fully rejected list, or a result that fails whole-schema validation
+    /// leave the ordinary outcome unchanged.
+    pub fn fix_dropping_invalid_items(&self, raw: &str) -> crate::SalvageOutcome {
+        crate::salvage::attempt(&self.schema, &self.validator, raw, self.fix(raw))
+    }
+
     fn check_size(&self, raw: &str) -> Result<(), String> {
         match self.opts.max_input_bytes {
             Some(limit) if raw.len() > limit => Err(format!("input exceeds {limit} bytes")),

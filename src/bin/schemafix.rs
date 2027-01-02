@@ -10,17 +10,18 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use schemafix::{FixOptions, Fixer, JsonPointer, Outcome, SchemaViolation};
+use schemafix::{FixOptions, Fixer, JsonPointer, Outcome, SalvageOutcome, SchemaViolation};
 use serde_json::Value;
 
 const USAGE: &str = "usage: schemafix --schema <schema.json> [--drop-additional] [--no-defaults] \
-[--max-input-bytes <n>] [--valid-only] [--prefix-integers] [--unique-object] [--reject-duplicate-schema-keys] < input
+[--max-input-bytes <n>] [--valid-only] [--prefix-integers] [--unique-object] [--drop-invalid-items] [--reject-duplicate-schema-keys] < input
 
 Reads LLM output on stdin and writes any resulting JSON on stdout.
 Use --schema=<path> to pass a path that looks like an option.
 --max-input-bytes=<n> is also accepted.
 Use --prefix-integers to correct plain integer prefixItems in draft 2020-12.
 Use --unique-object to try a single validating object on later lines after a failed example.
+Use --drop-invalid-items to opt into audited omission of invalid members in plain arrays.
 Use --valid-only to omit JSON that still fails schema validation.
 Use --reject-duplicate-schema-keys to reject repeated keys in any schema file object.
 Fixes and retry hints stay on stderr.
@@ -36,6 +37,7 @@ struct Args {
     schema_path: PathBuf,
     opts: FixOptions,
     valid_only: bool,
+    drop_invalid_items: bool,
     prefix_integers: bool,
     unique_object: bool,
     reject_duplicate_schema_keys: bool,
@@ -104,6 +106,42 @@ fn run() -> Result<u8, String> {
     let outcome = match read_input(std::io::stdin().lock(), limit)
         .map_err(|err| format!("cannot read stdin: {err}"))?
     {
+        Some(raw) if args.drop_invalid_items => match fixer.fix_dropping_invalid_items(&raw) {
+            SalvageOutcome::Unchanged(outcome) => outcome,
+            SalvageOutcome::Salvaged {
+                value,
+                fixes,
+                removed,
+            } => {
+                // Preserve the existing stdout/exit conventions, but audit
+                // omissions separately from the legacy non-lossy Fix kinds.
+                let mut err = std::io::BufWriter::new(std::io::stderr().lock());
+                for fix in &fixes {
+                    writeln!(err, "fixed {fix}")
+                        .map_err(|err| format!("cannot write stderr: {err}"))?;
+                }
+                for item in removed {
+                    let errors: Vec<_> = item
+                        .errors
+                        .into_iter()
+                        .map(|err| {
+                            serde_json::json!({
+                                "path": err.path.as_str(), "message": err.message
+                            })
+                        })
+                        .collect();
+                    let audit = serde_json::json!({
+                        "path": item.path.as_str(), "before": item.before, "errors": errors
+                    });
+                    writeln!(err, "removed {audit}")
+                        .map_err(|err| format!("cannot write stderr: {err}"))?;
+                }
+                err.flush()
+                    .map_err(|err| format!("cannot write stderr: {err}"))?;
+                write_stdout(value)?;
+                return Ok(EXIT_FIXED);
+            }
+        },
         Some(raw) => fixer.fix(&raw),
         None => Outcome::Invalid {
             value: None,
@@ -173,6 +211,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
     let mut schema_path = None;
     let mut opts = FixOptions::default();
     let mut valid_only = false;
+    let mut drop_invalid_items = false;
     let mut unique_object = false;
     let mut prefix_integers = false;
     let mut reject_duplicate_schema_keys = false;
@@ -207,6 +246,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                         Some(
                             "-h" | "--help"
                                 | "--schema"
+                                | "--drop-invalid-items"
                                 | "--drop-additional"
                                 | "--no-defaults"
                                 | "--valid-only"
@@ -221,6 +261,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
                 }
                 schema_path = Some(PathBuf::from(path));
             }
+            "--drop-invalid-items" => drop_invalid_items = true,
             "--drop-additional" => opts.drop_additional_properties = true,
             "--no-defaults" => opts.fill_defaults = false,
             "--prefix-integers" => prefix_integers = true,
@@ -254,6 +295,7 @@ fn parse_args(mut argv: impl Iterator<Item = OsString>) -> Result<Option<Args>, 
         schema_path,
         opts,
         valid_only,
+        drop_invalid_items,
         prefix_integers,
         unique_object,
         reject_duplicate_schema_keys,

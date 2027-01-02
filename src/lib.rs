@@ -30,6 +30,7 @@ mod fix;
 mod fixer;
 mod hint;
 mod parse;
+mod salvage;
 mod selection;
 #[cfg(feature = "schemars")]
 mod typed;
@@ -40,6 +41,7 @@ use serde_json::Value;
 
 pub use fix::{Fix, FixKind, JsonPointer};
 pub use fixer::{FixOptions, Fixer};
+pub use salvage::{RemovedItem, SalvageOutcome};
 #[cfg(feature = "schemars")]
 pub use typed::{FixError, parse};
 
