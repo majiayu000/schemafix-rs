@@ -63,8 +63,8 @@ fn ancestor_or_same(path: &str, target: &str) -> bool {
             .is_some_and(|s| s.starts_with('/'))
 }
 
-// Work only in a clone of the ordinary result. Neither failed attempts nor
-// partially successful groups can modify the original outcome or audit.
+// Build a separate candidate from surviving values. Neither failed attempts
+// nor partially successful groups can modify the ordinary outcome or audit.
 pub(crate) fn attempt(
     schema: &Value,
     validator: &jsonschema::Validator,
@@ -106,55 +106,75 @@ fn plan(
 ) -> Option<(Value, Vec<RemovedItem>)> {
     // Require a strict JSON input for unambiguous original member identity.
     // Duplicate keys likewise make the original source ambiguous.
-    let original: Value = serde_json::from_str(raw).ok()?;
+    let mut original: Value = serde_json::from_str(raw).ok()?;
     if crate::duplicate::duplicate_key(raw).is_some() {
         return None;
     }
-    let mut candidate = value.clone();
     let mut removed = Vec::new();
-    if let Some(item) = items(schema) {
+    let candidate = if let Some(item) = items(schema) {
         omit(
             item,
             &JsonPointer::root(),
-            &original,
-            &mut candidate,
+            &mut original,
+            value,
             fixes,
             &mut removed,
-        )?;
+        )??
     } else if schema.get("type")?.as_str()? == "object" {
+        let mut replacements = std::collections::BTreeMap::new();
         for (key, prop) in schema.get("properties")?.as_object()? {
             let Some(item) = items(prop) else { continue };
-            let Some(rows) = candidate.get_mut(key) else {
-                continue;
-            };
+            let Some(rows) = value.get(key) else { continue };
             if !rows.is_array() {
                 continue;
             }
-            omit(
+            if let Some(replacement) = omit(
                 item,
                 &JsonPointer::root().child_key(key),
-                original.get(key)?,
+                original.get_mut(key)?,
                 rows,
                 fixes,
                 &mut removed,
-            )?;
+            )? {
+                replacements.insert(key.as_str(), replacement);
+            }
         }
+        if replacements.is_empty() {
+            return None;
+        }
+        // Rebuild in the ordinary result's order (also when a downstream
+        // crate enables serde_json/preserve_order), moving changed lists and
+        // cloning only fields that survive untouched.
+        Value::Object(
+            value
+                .as_object()?
+                .iter()
+                .map(|(key, value)| {
+                    let value = replacements
+                        .remove(key.as_str())
+                        .unwrap_or_else(|| value.clone());
+                    (key.clone(), value)
+                })
+                .collect(),
+        )
     } else {
         return None;
-    }
+    };
     Some((candidate, removed))
 }
 
+// None means the group is uncertain or completely rejected; Some(None)
+// means no member failed, so no replacement array needs to be allocated.
 fn omit(
     item: &Value,
     path: &JsonPointer,
-    original: &Value,
-    corrected: &mut Value,
+    original: &mut Value,
+    corrected: &Value,
     fixes: &[Fix],
     removed: &mut Vec<RemovedItem>,
-) -> Option<()> {
-    let original = original.as_array()?;
-    let rows = corrected.as_array_mut()?;
+) -> Option<Option<Value>> {
+    let original = original.as_array_mut()?;
+    let rows = corrected.as_array()?;
     if original.len() != rows.len()
         || fixes
             .iter()
@@ -169,7 +189,7 @@ fn omit(
         .build(item)
         .ok()?;
     let mut rejected = Vec::new();
-    for (index, (row, before)) in rows.iter().zip(original).enumerate() {
+    for (index, (row, before)) in rows.iter().zip(original.iter_mut()).enumerate() {
         let mut errors = item_validator.iter_errors(row);
         let Some(first) = errors.next() else {
             continue;
@@ -190,23 +210,25 @@ fn omit(
             index,
             RemovedItem {
                 path: row_path,
-                before: before.clone(),
+                before: std::mem::take(before),
                 errors,
             },
         ));
     }
-    if !rejected.is_empty() && rejected.len() == rows.len() {
+    if rejected.is_empty() {
+        return Some(None);
+    }
+    if rejected.len() == rows.len() {
         return None;
     }
+    let mut survivors = Vec::with_capacity(rows.len() - rejected.len());
     let mut rejected = rejected.into_iter().peekable();
-    let mut index = 0;
-    rows.retain(|_| {
-        let keep = rejected.peek().is_none_or(|(i, _)| *i != index);
-        if !keep {
+    for (index, row) in rows.iter().enumerate() {
+        if rejected.peek().is_some_and(|(i, _)| *i == index) {
             removed.push(rejected.next().expect("matched index").1);
+        } else {
+            survivors.push(row.clone());
         }
-        index += 1;
-        keep
-    });
-    Some(())
+    }
+    Some(Some(Value::Array(survivors)))
 }
