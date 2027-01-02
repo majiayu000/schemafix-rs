@@ -2,10 +2,68 @@
 //! combinator trials and the normal leaf/validation-only fast paths.
 
 use serde_json::Value;
+use std::collections::HashSet;
 
 use crate::fix::{Fix, JsonPointer};
 
-pub(crate) fn correct(value: &mut Value, schema: &Value, path: &JsonPointer, fixes: &mut Vec<Fix>) {
+/// Immutable schema nodes that may lead to a plain integer tuple position.
+/// Like the correction resource cache, addresses refer to the Fixer's boxed
+/// schema. Only the actual direct schema edges visited below are indexed.
+pub(crate) struct Plan(HashSet<usize>);
+
+impl Plan {
+    pub(crate) fn new(root: &Value) -> Self {
+        let mut plan = Self(HashSet::new());
+        plan.collect(root);
+        plan
+    }
+
+    fn collect(&mut self, schema: &Value) -> bool {
+        let mut reachable = false;
+        if let Some(prefix) = schema.get("prefixItems").and_then(Value::as_array) {
+            for slot in prefix {
+                reachable |= plain_integer(slot);
+                reachable |= self.collect(slot);
+            }
+        }
+        if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
+            for sub in properties.values() {
+                reachable |= self.collect(sub);
+            }
+        }
+        for key in ["items", "additionalProperties"] {
+            if let Some(sub) = schema.get(key) {
+                reachable |= self.collect(sub);
+            }
+        }
+        if reachable {
+            self.0.insert(std::ptr::from_ref(schema) as usize);
+        }
+        reachable
+    }
+
+    fn contains(&self, schema: &Value) -> bool {
+        self.0.contains(&(std::ptr::from_ref(schema) as usize))
+    }
+}
+
+fn plain_integer(slot: &Value) -> bool {
+    slot.as_object().is_some_and(|slot| {
+        slot.get("type").and_then(Value::as_str) == Some("integer")
+            && slot.keys().all(|k| k == "type" || super::is_annotation(k))
+    })
+}
+
+pub(crate) fn correct(
+    plan: &Plan,
+    value: &mut Value,
+    schema: &Value,
+    path: &JsonPointer,
+    fixes: &mut Vec<Fix>,
+) {
+    if !plan.contains(schema) {
+        return;
+    }
     let Some(map) = schema.as_object() else {
         return;
     };
@@ -40,8 +98,9 @@ pub(crate) fn correct(value: &mut Value, schema: &Value, path: &JsonPointer, fix
                         .get("properties")
                         .and_then(|p| p.get(name))
                         .or_else(|| schema.get("additionalProperties"))
+                    && plan.contains(sub)
                 {
-                    correct(child, sub, &path.child_key(name), fixes);
+                    correct(plan, child, sub, &path.child_key(name), fixes);
                 }
             }
         }
@@ -49,9 +108,7 @@ pub(crate) fn correct(value: &mut Value, schema: &Value, path: &JsonPointer, fix
             let prefix = schema.get("prefixItems").and_then(Value::as_array);
             for (index, item) in items.iter_mut().enumerate() {
                 let position = prefix.and_then(|p| p.get(index));
-                if let Some(slot) = position.and_then(Value::as_object)
-                    && slot.get("type").and_then(Value::as_str) == Some("integer")
-                    && slot.keys().all(|k| k == "type" || super::is_annotation(k))
+                if position.is_some_and(plain_integer)
                     && let Some(text) = item.as_str()
                     && let Some((kind, after)) = super::scalar::convert(text, &["integer"])
                 {
@@ -63,8 +120,9 @@ pub(crate) fn correct(value: &mut Value, schema: &Value, path: &JsonPointer, fix
                     });
                 } else if (item.is_array() || item.is_object())
                     && let Some(sub) = position.or_else(|| schema.get("items"))
+                    && plan.contains(sub)
                 {
-                    correct(item, sub, &path.child_index(index), fixes);
+                    correct(plan, item, sub, &path.child_index(index), fixes);
                 }
             }
         }

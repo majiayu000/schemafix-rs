@@ -36,7 +36,7 @@ pub struct Fixer {
     validator: jsonschema::Validator,
     branches: Resources,
     opts: FixOptions,
-    prefix_integers: bool,
+    prefix_integers: Option<crate::correct::prefix::Plan>,
     unique_object: bool,
 }
 
@@ -67,7 +67,7 @@ impl Fixer {
             validator,
             branches,
             opts,
-            prefix_integers: false,
+            prefix_integers: None,
             unique_object: false,
         })
     }
@@ -77,8 +77,9 @@ impl Fixer {
     /// Does not follow references or descend through combinators.
     #[must_use]
     pub fn with_prefix_integers(mut self) -> Self {
-        self.prefix_integers =
-            jsonschema::Draft::default().detect(&self.schema) == jsonschema::Draft::Draft202012;
+        self.prefix_integers = (jsonschema::Draft::default().detect(&self.schema)
+            == jsonschema::Draft::Draft202012)
+            .then(|| crate::correct::prefix::Plan::new(&self.schema));
         self
     }
 
@@ -122,8 +123,9 @@ impl Fixer {
             corrector.correct(&mut value, &self.schema, &JsonPointer::root());
             fixes = corrector.into_fixes();
             let ordinary = fixes.len();
-            if self.prefix_integers {
+            if let Some(plan) = &self.prefix_integers {
                 crate::correct::prefix::correct(
+                    plan,
                     &mut value,
                     &self.schema,
                     &JsonPointer::root(),
