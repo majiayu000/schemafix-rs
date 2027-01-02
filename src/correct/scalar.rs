@@ -155,6 +155,14 @@ pub(super) fn convert(text: &str, types: &[&str]) -> Option<(FixKind, Value)> {
     if !wants_number && !types.contains(&"integer") {
         return None;
     }
+    // In arbitrary-precision builds serde_json scans an integer into a
+    // temporary String before rendering its Number. Canonical in-range
+    // integers can use the public constructor directly.
+    if arbitrary_precision()
+        && let Some(number) = canonical_integer(text)
+    {
+        return Some((FixKind::StringToNumber, Value::Number(number)));
+    }
     let number = text.parse::<Number>().ok()?;
     let integral = number.is_i64() || number.is_u64();
     if integral || (wants_number && numeric_string_round_trips(text, &number)) {
@@ -164,6 +172,24 @@ pub(super) fn convert(text: &str, types: &[&str]) -> Option<(FixKind, Value)> {
         return Some((FixKind::StringToNumber, Value::from(whole)));
     }
     None
+}
+
+/// The constructor must emit the input spelling unchanged. In particular,
+/// leave negative zero, leading zeros, plus signs, fractions, exponents and
+/// out-of-range values to serde_json's existing parser and precision checks.
+fn canonical_integer(text: &str) -> Option<Number> {
+    match text.as_bytes() {
+        b"0" => Some(Number::from(0_u64)),
+        [b'1'..=b'9', rest @ ..] if rest.len() < 20 && rest.iter().all(u8::is_ascii_digit) => {
+            text.parse::<u64>().ok().map(Number::from)
+        }
+        [b'-', b'1'..=b'9', rest @ ..]
+            if rest.len() < 19 && rest.iter().all(u8::is_ascii_digit) =>
+        {
+            text.parse::<i64>().ok().map(Number::from)
+        }
+        _ => None,
+    }
 }
 
 /// `"3.0"` / `"3e2"` as an integer, only when the decimal is exactly a whole
@@ -191,15 +217,19 @@ fn exact_whole_number(text: &str, number: &Number) -> Option<i64> {
     (negative == (integer < 0) && magnitude == integer.unsigned_abs()).then_some(integer)
 }
 
-/// Whether converting `text` to `number` loses no precision.
-fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
+fn arbitrary_precision() -> bool {
     // Only arbitrary_precision can store u128::MAX. In that mode, compare the
     // retained decimal directly, since as_f64() may round an exact Number.
     // The dependency's unified feature set cannot change while this
     // process runs. Probe once: constructing the sentinel Number allocates
     // its decimal string in arbitrary_precision builds.
     static ARBITRARY_PRECISION: OnceLock<bool> = OnceLock::new();
-    if *ARBITRARY_PRECISION.get_or_init(|| Number::from_u128(u128::MAX).is_some()) {
+    *ARBITRARY_PRECISION.get_or_init(|| Number::from_u128(u128::MAX).is_some())
+}
+
+/// Whether converting `text` to `number` loses no precision.
+fn numeric_string_round_trips(text: &str, number: &Number) -> bool {
+    if arbitrary_precision() {
         // Parsing can lowercase E and insert an exponent's optional + sign.
         return equivalent_decimal_spelling(text, number);
     }
