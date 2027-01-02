@@ -170,9 +170,15 @@ fn omit(
         .ok()?;
     let mut rejected = Vec::new();
     for (index, (row, before)) in rows.iter().zip(original).enumerate() {
+        let mut errors = item_validator.iter_errors(row);
+        let Some(first) = errors.next() else {
+            continue;
+        };
+        // Valid rows produce no audit, so they need no owned index pointer.
+        // Continue the same iterator to preserve diagnostic order.
         let row_path = path.child_index(index);
-        let errors: Vec<_> = item_validator
-            .iter_errors(row)
+        let errors: Vec<_> = std::iter::once(first)
+            .chain(errors)
             .map(|err| SchemaViolation {
                 path: JsonPointer::from(
                     format!("{}{}", row_path.as_str(), err.instance_path().as_str()).as_str(),
@@ -180,16 +186,14 @@ fn omit(
                 message: err.to_string(),
             })
             .collect();
-        if !errors.is_empty() {
-            rejected.push((
-                index,
-                RemovedItem {
-                    path: row_path,
-                    before: before.clone(),
-                    errors,
-                },
-            ));
-        }
+        rejected.push((
+            index,
+            RemovedItem {
+                path: row_path,
+                before: before.clone(),
+                errors,
+            },
+        ));
     }
     if !rejected.is_empty() && rejected.len() == rows.len() {
         return None;
