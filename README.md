@@ -66,7 +66,7 @@ let (weather, fixes) = schemafix::parse::<Weather>(raw)?;
 cargo run --bin schemafix -- --schema schema.json < llm_output.txt
 ```
 
-可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`、`--valid-only`、`--prefix-integers`、`--reject-duplicate-schema-keys`。
+可选参数：`--drop-additional`、`--no-defaults`、`--max-input-bytes <n>`、`--valid-only`、`--prefix-integers`、`--drop-invalid-items`、`--reject-duplicate-schema-keys`。
 默认 stdout 输出解析后的 JSON，即使退出码为 2、JSON 仍不符合 schema；无法解析时不输出。
 stderr 输出每条 Fix 及失败时的 retry hint。
 
@@ -79,6 +79,38 @@ stderr 输出每条 Fix 及失败时的 retry hint。
 只处理已有的、直接声明 `type: integer`（可带标题等注解）的位置，复用无损整数转换规则。
 支持沿普通对象属性和数组元素查找，不穿过引用、联合、条件或组合约束。先应用原有纠正，
 再尝试这些位置；整个结果通过校验才保留新增改动和逐项审计记录。
+
+### 可选：保留合格数组成员（有数据丢弃）
+
+默认不删除无效数组成员。只有调用者明确允许丢弃时，才使用
+`--drop-invalid-items --valid-only`，或新的 Rust API：
+
+```rust
+use schemafix::{Fixer, SalvageOutcome};
+use serde_json::json;
+let fixer = Fixer::new(&json!({"type":"array","items":{"type":"integer"}})).unwrap();
+match fixer.fix_dropping_invalid_items(r#"[1,"N/A","2"]"#) {
+    SalvageOutcome::Salvaged { value, fixes, removed } => {
+        assert_eq!(value, json!([1, 2]));
+        assert_eq!(removed[0].path.as_str(), "/1");
+        assert_eq!(removed[0].before, json!("N/A"));
+        // fixes 包含普通纠正，removed 包含原位置、原值、校验失败原因。
+    }
+    SalvageOutcome::Unchanged(outcome) => { /* 普通 Outcome，无删除 */ }
+}
+```
+
+先执行普通纠正，不删除可纠正的成员。仅支持无重键的严格 JSON 输入、根数组或
+根对象明确命名的直接数组属性（`type: array` 和同构 `items`）。限定默认或明确
+2020-12 草案及普通类型、属性、单项约束；引用、其他方言、组合/条件、元组、
+`contains`、正则及未知关键字不参与删除。不会用删除合格行来满足整体约束。
+原位置不确定、某组全部不合格、或整个候选不通过原 schema 校验时，返回普通结果，
+不产生删除记录。可选参数不保证修复所有不合规输入。
+
+成功删除时 CLI 退出 1，stdout 仍是通过完整 schema 的 JSON；
+stderr 除普通 Fix 外，每行 `removed <JSON>` 包含 `path`（RFC 6901 原始指针）、
+`before`（普通纠正前的值）和 `errors`（纠正后、删除前的校验失败位置及原因）。
+所有审计位置都是删除前的坐标，不能当成删除之后的下标。
 
 默认情况下，schema 文件同一对象的重名键以后一个为准。加上 `--reject-duplicate-schema-keys` 后，
 CLI 会先检查完整的 JSON 语法，再逐个对象比较解码后的键名。例如 `"type"` 和 `"\u0074ype"`
