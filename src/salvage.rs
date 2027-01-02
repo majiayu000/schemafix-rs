@@ -56,6 +56,25 @@ fn items(schema: &Value) -> Option<&Value> {
         .filter(|s| s.is_object() || s.is_boolean())
 }
 
+// A successful omission must remove at least one member and retain at
+// least one member of that same group. Test this necessary condition on
+// the ordinary corrected value before reparsing the original input.
+fn has_possible_group(schema: &Value, value: &Value) -> bool {
+    let can_omit = |rows: &Value| rows.as_array().is_some_and(|rows| rows.len() > 1);
+    if items(schema).is_some() {
+        return can_omit(value);
+    }
+    schema.get("type").and_then(Value::as_str) == Some("object")
+        && schema
+            .get("properties")
+            .and_then(Value::as_object)
+            .is_some_and(|props| {
+                props.iter().any(|(key, prop)| {
+                    items(prop).is_some() && value.get(key).is_some_and(can_omit)
+                })
+            })
+}
+
 fn ancestor_or_same(path: &str, target: &str) -> bool {
     target == path
         || target
@@ -79,7 +98,7 @@ pub(crate) fn attempt(
     else {
         return SalvageOutcome::Unchanged(outcome);
     };
-    if !plain(schema, true) {
+    if !has_possible_group(schema, value) || !plain(schema, true) {
         return SalvageOutcome::Unchanged(outcome);
     }
     let Some((candidate, removed)) = plan(schema, raw, value, fixes) else {
